@@ -1,0 +1,237 @@
+"""REST API endpoints for health, alerts, inventory, order confirmation, and bill scanning."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+from fastapi import APIRouter, Body, HTTPException, Request
+from pydantic import ValidationError
+
+from app.config import get_logger, get_settings
+from app.schemas.domain import Alert
+from app.schemas.protocol import (
+    AlertsResponse,
+    BillScanRequest,
+    BillScanResponse,
+    HealthResponse,
+    InventoryResponse,
+    OrderCancelResponse,
+    OrderConfirmRequest,
+    OrderConfirmResponse,
+)
+from app.telemetry import traced_span
+from app.tools import get_services
+from app.tools.clerk_tools import scan_supplier_bill
+from app.tools.forecast_tools import get_stockout_risks
+from app.tools.procurement_tools import cancel_order_draft, execute_confirmed_order
+
+logger = get_logger(__name__)
+
+router = APIRouter(tags=["rest"])
+
+
+def _build_festival_banner(alerts: list[Alert], city: str) -> str | None:
+    """Build a demand-spike banner when any SKU has an uplift note or critical severity."""
+    has_uplift = any(bool(alert.uplift_note) for alert in alerts)
+    has_critical = any(alert.severity == "critical" for alert in alerts)
+    if has_uplift or has_critical:
+        return f"Demand spike detected in {city} — prioritize critical restocks"
+    return None
+
+
+async def _extract_bill_image_b64(request: Request) -> str:
+    """Extract base64-encoded bill image bytes from multipart/form-data or JSON."""
+    content_type = request.headers.get("content-type", "").lower()
+    if "multipart/form-data" in content_type:
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(
+                status_code=400,
+                detail="Missing 'file' upload in multipart/form-data request",
+            )
+        raw_bytes = await upload.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Uploaded bill file is empty")
+        return base64.b64encode(raw_bytes).decode("ascii")
+
+    try:
+        raw_json = await request.json()
+    except (json.JSONDecodeError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+
+    try:
+        payload = BillScanRequest.model_validate(raw_json)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=json.loads(exc.json())) from exc
+
+    return payload.image_b64
+
+
+@router.get("/health", response_model=HealthResponse)
+async def health_check() -> HealthResponse:
+    """Return service liveness status and active Gemini model configuration."""
+    settings = get_settings()
+    return HealthResponse(
+        status="ok",
+        live_model=settings.LIVE_MODEL_ID,
+        specialist_model=settings.SPECIALIST_MODEL_ID,
+        local_dev=settings.LOCAL_DEV,
+    )
+
+
+@router.get("/api/v1/shops/{shop_id}/alerts", response_model=AlertsResponse)
+async def get_alerts(shop_id: str) -> AlertsResponse:
+    """Return prioritized stockout alerts and an optional demand-spike banner for a shop."""
+    settings = get_settings()
+    with traced_span("rest.get_alerts", attributes={"shop_id": shop_id}):
+        risk_report = await get_stockout_risks(shop_id)
+        alerts = [Alert.model_validate(item) for item in risk_report.get("all_alerts", [])]
+        festival_banner = _build_festival_banner(alerts, settings.DEFAULT_SHOP_CITY)
+        logger.info(
+            "Served shop alerts",
+            extra={
+                "shop_id": shop_id,
+                "alerts_count": len(alerts),
+                "has_banner": festival_banner is not None,
+            },
+        )
+        return AlertsResponse(
+            shop_id=shop_id,
+            festival_banner=festival_banner,
+            alerts=alerts,
+        )
+
+
+@router.get("/api/v1/shops/{shop_id}/inventory", response_model=InventoryResponse)
+async def get_inventory(shop_id: str) -> InventoryResponse:
+    """Return all inventory SKUs for a shop sorted by sku_id."""
+    with traced_span("rest.get_inventory", attributes={"shop_id": shop_id}):
+        items = await get_services().firestore.list_inventory(shop_id)
+        items.sort(key=lambda sku: sku.sku_id)
+        logger.info(
+            "Served shop inventory",
+            extra={"shop_id": shop_id, "total_count": len(items)},
+        )
+        return InventoryResponse(
+            shop_id=shop_id,
+            items=items,
+            total_count=len(items),
+        )
+
+
+@router.post(
+    "/api/v1/shops/{shop_id}/orders/{draft_id}/confirm",
+    response_model=OrderConfirmResponse,
+)
+async def confirm_order(
+    shop_id: str,
+    draft_id: str,
+    body: OrderConfirmRequest | None = Body(default=None),
+) -> OrderConfirmResponse:
+    """Confirm a staged procurement draft atomically and dispatch supplier POs."""
+    confirmation_source = body.confirmation_source if body is not None else "tap"
+    with traced_span(
+        "rest.confirm_order",
+        attributes={
+            "shop_id": shop_id,
+            "draft_id": draft_id,
+            "confirmation_source": confirmation_source,
+        },
+    ):
+        result = await execute_confirmed_order(
+            shop_id=shop_id,
+            draft_id=draft_id,
+            confirmation_source=confirmation_source,
+        )
+        if not result.get("confirmed", False):
+            error_code = result.get("error_code")
+            detail = result.get("error") or "Order draft cannot be confirmed"
+            status_code = 404 if error_code == "DRAFT_NOT_FOUND" else 409
+            logger.warning(
+                "Order confirmation failed",
+                extra={
+                    "shop_id": shop_id,
+                    "draft_id": draft_id,
+                    "error_code": error_code,
+                    "status_code": status_code,
+                },
+            )
+            raise HTTPException(status_code=status_code, detail=detail)
+
+        logger.info(
+            "Order confirmed via REST",
+            extra={
+                "shop_id": shop_id,
+                "draft_id": draft_id,
+                "already_confirmed": result.get("already_confirmed", False),
+                "confirmation_source": confirmation_source,
+            },
+        )
+        return OrderConfirmResponse.model_validate(result)
+
+
+@router.post(
+    "/api/v1/shops/{shop_id}/orders/{draft_id}/cancel",
+    response_model=OrderCancelResponse,
+)
+async def cancel_order(shop_id: str, draft_id: str) -> OrderCancelResponse:
+    """Cancel a pending procurement order draft atomically."""
+    with traced_span(
+        "rest.cancel_order",
+        attributes={"shop_id": shop_id, "draft_id": draft_id},
+    ):
+        result = await cancel_order_draft(shop_id=shop_id, draft_id=draft_id)
+        if not result.get("cancelled", False):
+            error = str(result.get("error", "")) or "Order draft cannot be cancelled"
+            status_code = 404 if "not found" in error.lower() else 409
+            logger.warning(
+                "Order cancellation failed",
+                extra={
+                    "shop_id": shop_id,
+                    "draft_id": draft_id,
+                    "status_code": status_code,
+                    "error": error,
+                },
+            )
+            raise HTTPException(status_code=status_code, detail=error)
+
+        logger.info(
+            "Order draft cancelled via REST",
+            extra={
+                "shop_id": shop_id,
+                "draft_id": draft_id,
+                "status": result["status"],
+            },
+        )
+        return OrderCancelResponse(
+            draft_id=draft_id,
+            status=result["status"],
+            message="Order draft cancelled",
+        )
+
+
+@router.post("/api/v1/shops/{shop_id}/bills/scan", response_model=BillScanResponse)
+async def scan_bill(shop_id: str, request: Request) -> BillScanResponse:
+    """Scan a supplier bill via multipart upload or JSON base64 payload and restock SKUs."""
+    with traced_span("rest.scan_bill", attributes={"shop_id": shop_id}):
+        image_b64 = await _extract_bill_image_b64(request)
+        try:
+            result = await scan_supplier_bill(shop_id=shop_id, image_b64=image_b64)
+        except ValueError as exc:
+            logger.warning(
+                "Bill scan rejected due to invalid input",
+                extra={"shop_id": shop_id, "error": str(exc)},
+            )
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        logger.info(
+            "Bill scan completed via REST",
+            extra={
+                "shop_id": shop_id,
+                "updated_skus": len(result.get("updated_skus", [])),
+                "unmatched_items": len(result.get("unmatched_items", [])),
+            },
+        )
+        return BillScanResponse.model_validate(result)
