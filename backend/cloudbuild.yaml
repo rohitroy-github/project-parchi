@@ -1,0 +1,57 @@
+substitutions:
+  _REGION: asia-south1
+  _AR_REPO: parchi-repo
+  _SERVICE_NAME: parchi-backend
+  _SERVICE_ACCOUNT: parchi-backend-sa
+  _GOOGLE_GENAI_USE_VERTEXAI: "true"
+  _LIVE_MODEL_ID: gemini-4-live
+  _SPECIALIST_MODEL_ID: gemini-4-hydrogen
+  _MOCK_EXTERNAL_COMMS: "true"
+  _USE_VERTEX_SESSIONS: "false"
+  _DEMO_SUPPLIER_EMAIL: demo.supplier@example.com
+  _DEFAULT_SHOP_CITY: Kolkata
+  _GOOGLE_SHEET_ID: ""
+  _GMAIL_SENDER_EMAIL: ""
+
+steps:
+  - id: build-image
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$BUILD_ID
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest
+      - .
+
+  - id: push-image
+    name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}
+
+  - id: deploy-cloud-run
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE_NAME}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$BUILD_ID
+      - --region=${_REGION}
+      - --platform=managed
+      - --service-account=${_SERVICE_ACCOUNT}@$PROJECT_ID.iam.gserviceaccount.com
+      - --allow-unauthenticated
+      - --session-affinity
+      - --min-instances=1
+      - --max-instances=5
+      - --timeout=3600
+      - --memory=2Gi
+      - --cpu=2
+      - --set-env-vars=GCP_PROJECT_ID=$PROJECT_ID,GCP_REGION=${_REGION},GCS_BILLS_BUCKET=parchi-bills-$PROJECT_ID,GOOGLE_GENAI_USE_VERTEXAI=${_GOOGLE_GENAI_USE_VERTEXAI},LIVE_MODEL_ID=${_LIVE_MODEL_ID},SPECIALIST_MODEL_ID=${_SPECIALIST_MODEL_ID},MOCK_EXTERNAL_COMMS=${_MOCK_EXTERNAL_COMMS},USE_VERTEX_SESSIONS=${_USE_VERTEX_SESSIONS},DEMO_SUPPLIER_EMAIL=${_DEMO_SUPPLIER_EMAIL},DEFAULT_SHOP_CITY=${_DEFAULT_SHOP_CITY},GOOGLE_SHEET_ID=${_GOOGLE_SHEET_ID},GMAIL_SENDER_EMAIL=${_GMAIL_SENDER_EMAIL},LOCAL_DEV=false
+      - --set-secrets=GOOGLE_API_KEY=parchi-google-api-key:latest,GMAIL_CREDENTIALS_JSON=parchi-gmail-credentials:latest
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:$BUILD_ID
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE_NAME}:latest

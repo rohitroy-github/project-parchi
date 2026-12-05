@@ -1,0 +1,37 @@
+# Git & Editor metadata
+.git/
+.gitignore
+.DS_Store
+.vscode/
+.idea/
+
+# Python virtual environments & bytecode
+.venv/
+venv/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing & coverage artifacts
+tests/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+*.log
+
+# Documentation & local browser test harness
+docs/
+README.md
+scripts/test_voice_client.html

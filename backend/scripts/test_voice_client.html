@@ -1,0 +1,1656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Parchi Voice &amp; Vision Test Client</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #18202a;
+      --surface-2: #1f2936;
+      --border: #2c3a4b;
+      --text: #eef3f8;
+      --muted: #93a4b8;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --green: #22c55e;
+      --green-soft: rgba(34, 197, 94, 0.14);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --blue: #38bdf8;
+      --blue-soft: rgba(56, 189, 248, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 18px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .app {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      color: #111827;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .brand .sub {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .telemetry-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--mono);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .pill.connected {
+      border-color: rgba(34, 197, 94, 0.4);
+      background: var(--green-soft);
+      color: #86efac;
+    }
+    .pill.connected .dot { background: var(--green); }
+
+    .pill.connecting {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: var(--accent-soft);
+      color: #fcd34d;
+    }
+    .pill.connecting .dot { background: var(--accent); }
+
+    .pill.error {
+      border-color: rgba(239, 68, 68, 0.45);
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+    .pill.error .dot { background: var(--red); }
+
+    .pill.speaking {
+      border-color: rgba(56, 189, 248, 0.45);
+      background: var(--blue-soft);
+      color: #7dd3fc;
+    }
+
+    .pill.interrupted {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1.2fr auto;
+      gap: 10px;
+      align-items: end;
+    }
+
+    @media (max-width: 960px) {
+      .controls-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .controls-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    input[type="text"],
+    input[type="url"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="text"]:focus,
+    input[type="url"]:focus {
+      border-color: var(--accent);
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: #465a73;
+      background: #273445;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #111827;
+      border-color: var(--accent);
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #fbbf24;
+      border-color: #fbbf24;
+    }
+
+    button.danger {
+      background: var(--red-soft);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+
+    button.danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.24);
+    }
+
+    button.success {
+      background: var(--green-soft);
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #86efac;
+    }
+
+    button.success:hover:not(:disabled) {
+      background: rgba(34, 197, 94, 0.24);
+    }
+
+    button.mic-active {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+      animation: pulse 1.6s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    }
+
+    .io-row {
+      display: grid;
+      grid-template-columns: auto 1.6fr 1.1fr;
+      gap: 12px;
+      align-items: center;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    @media (max-width: 1024px) {
+      .io-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .mic-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .meter-wrap {
+      width: 90px;
+      height: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--green), var(--accent), var(--red));
+      transition: width 0.08s linear;
+    }
+
+    .text-turn-form {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .text-turn-form input {
+      flex: 1;
+      font-family: var(--sans);
+    }
+
+    .image-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .image-box input[type="file"] {
+      max-width: 210px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .thumb {
+      width: 34px;
+      height: 34px;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+
+    .quick-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+      align-items: center;
+    }
+
+    .quick-chips span {
+      font-size: 11px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .chip {
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    .chip:hover:not(:disabled) {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 14px;
+      min-height: 480px;
+    }
+
+    @media (max-width: 960px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .col-panel {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      max-height: 640px;
+    }
+
+    .col-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+
+    .col-header h2 {
+      margin: 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .scroll-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .empty-state {
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+      padding: 36px 16px;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+    }
+
+    .msg {
+      max-width: 88%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #1d3557;
+      border: 1px solid #2c4d7a;
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+
+    .msg.system {
+      align-self: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      font-family: var(--mono);
+      padding: 4px 10px;
+    }
+
+    .msg-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 3px;
+      font-family: var(--mono);
+    }
+
+    .msg.streaming .msg-text::after {
+      content: " ▍";
+      color: var(--accent);
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+
+    .event-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .event-card.ORDER_DRAFT_CREATED { border-left: 4px solid var(--accent); }
+    .event-card.ORDER_DISPATCHED { border-left: 4px solid var(--green); }
+    .event-card.STOCK_UPDATED { border-left: 4px solid var(--blue); }
+    .event-card.BILL_SCANNED { border-left: 4px solid var(--purple); }
+
+    .card-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--mono);
+      text-transform: uppercase;
+    }
+
+    .badge.amber { background: var(--accent-soft); color: #fcd34d; }
+    .badge.green { background: var(--green-soft); color: #86efac; }
+    .badge.blue { background: var(--blue-soft); color: #7dd3fc; }
+    .badge.purple { background: var(--purple-soft); color: #ddd6fe; }
+    .badge.red { background: var(--red-soft); color: #fca5a5; }
+    .badge.muted { background: var(--surface-2); color: var(--muted); }
+
+    .card-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .card-metrics strong {
+      color: var(--text);
+    }
+
+    .supplier-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 9px 11px;
+    }
+
+    .supplier-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+
+    .line-items {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    .line-items th,
+    .line-items td {
+      text-align: left;
+      padding: 4px 6px;
+      border-top: 1px solid var(--border);
+    }
+
+    .line-items th {
+      color: var(--muted);
+      font-weight: 600;
+      border-top: none;
+    }
+
+    .line-items td.num,
+    .line-items th.num {
+      text-align: right;
+      font-family: var(--mono);
+    }
+
+    .card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    .action-feedback {
+      font-size: 12px;
+      font-family: var(--mono);
+      color: var(--muted);
+    }
+
+    .debug-log {
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      padding: 8px 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      max-height: 115px;
+      overflow-y: auto;
+    }
+
+    .debug-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="brand-mark">प</div>
+        <div>
+          <h1>Parchi Voice &amp; Vision Test Client</h1>
+          <div class="sub">Local browser harness for <code style="font-family:var(--mono)">WS /ws/voice/{shop_id}</code> (16 kHz PCM in / 24 kHz PCM out + Barge-in)</div>
+        </div>
+      </div>
+
+      <div class="telemetry-bar">
+        <span id="connStatusPill" class="pill">
+          <span class="dot"></span>
+          <span id="connStatusText">Disconnected</span>
+        </span>
+        <span id="ttfaBadge" class="pill">TTFA: -- ms</span>
+        <span id="audioStateBadge" class="pill">Audio: Idle</span>
+        <span id="sessionBadge" class="pill">Session: auto</span>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="controls-grid">
+        <div class="field">
+          <label for="wsBaseInput">WebSocket Base URL</label>
+          <input id="wsBaseInput" type="url" value="ws://localhost:8080" placeholder="ws://localhost:8080" />
+        </div>
+        <div class="field">
+          <label for="shopIdInput">Shop ID</label>
+          <input id="shopIdInput" type="text" value="shop_demo_01" placeholder="shop_demo_01" />
+        </div>
+        <div class="field">
+          <label for="sessionIdInput">Session ID (Optional)</label>
+          <input id="sessionIdInput" type="text" value="" placeholder="auto-generated if blank" />
+        </div>
+        <div class="btn-row">
+          <button id="connectBtn" class="primary" type="button">Connect</button>
+          <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+        </div>
+      </div>
+
+      <div class="io-row">
+        <div class="mic-box">
+          <button id="micToggleBtn" type="button" disabled>Start Mic</button>
+          <div class="meter-wrap" title="Microphone input level">
+            <div id="micMeterFill" class="meter-fill"></div>
+          </div>
+          <span id="micMeta" style="font-size:12px;color:var(--muted);font-family:var(--mono)">16kHz PCM off</span>
+        </div>
+
+        <form id="textTurnForm" class="text-turn-form">
+          <input
+            id="textInput"
+            type="text"
+            placeholder="Type Hinglish turn (e.g. '20 packet Parle-G bech diya')..."
+            disabled
+          />
+          <button id="sendTextBtn" type="submit" disabled>Send</button>
+        </form>
+
+        <div class="image-box">
+          <input id="imageFileInput" type="file" accept="image/*" disabled />
+          <img id="imagePreview" class="thumb" alt="Selected bill frame preview" />
+          <button id="sendImageBtn" type="button" disabled>Send Frame</button>
+        </div>
+      </div>
+
+      <div class="quick-chips">
+        <span>Quick Hinglish turns:</span>
+        <button class="chip" type="button" data-text="Namaste! Aaj dukaan mein kya kya kam pad raha hai?">Stockout check</button>
+        <button class="chip" type="button" data-text="20 packet Parle-G bech diya">20 Parle-G sold</button>
+        <button class="chip" type="button" data-text="Ramesh ne 500 rupaye khata mein jama kiye">Khata payment</button>
+        <button class="chip" type="button" data-text="Mustard oil 10 litre aur aata 20 kilo ka best rate order stage karo">Stage PO</button>
+        <button class="chip" type="button" data-text="Haan, theek hai order bhej do">Confirm voice</button>
+      </div>
+    </section>
+
+    <section class="workspace">
+      <div class="col-panel">
+        <div class="col-header">
+          <h2>Live Transcript</h2>
+          <button id="clearTranscriptBtn" type="button" style="padding:4px 9px;font-size:12px;">Clear</button>
+        </div>
+        <div id="transcriptList" class="scroll-body">
+          <div class="empty-state">Connect to start streaming Hinglish voice or text turns.</div>
+        </div>
+        <div id="debugLog" class="debug-log"></div>
+      </div>
+
+      <div class="col-panel">
+        <div class="col-header">
+          <h2>Live UI Event Cards</h2>
+          <button id="clearEventsBtn" type="button" style="padding:4px 9px;font-size:12px;">Clear</button>
+        </div>
+        <div id="eventsList" class="scroll-body">
+          <div class="empty-state">UI events (<code>ORDER_DRAFT_CREATED</code>, <code>ORDER_DISPATCHED</code>, <code>STOCK_UPDATED</code>, <code>BILL_SCANNED</code>) will appear here.</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const TARGET_INPUT_SAMPLE_RATE = 16000;
+      const INPUT_CHUNK_SAMPLES = 1600; // 100ms at 16kHz (3200 bytes Int16 PCM)
+      const PLAYBACK_SAMPLE_RATE = 24000;
+
+      // DOM elements
+      const wsBaseInput = document.getElementById("wsBaseInput");
+      const shopIdInput = document.getElementById("shopIdInput");
+      const sessionIdInput = document.getElementById("sessionIdInput");
+      const connectBtn = document.getElementById("connectBtn");
+      const disconnectBtn = document.getElementById("disconnectBtn");
+
+      const connStatusPill = document.getElementById("connStatusPill");
+      const connStatusText = document.getElementById("connStatusText");
+      const ttfaBadge = document.getElementById("ttfaBadge");
+      const audioStateBadge = document.getElementById("audioStateBadge");
+      const sessionBadge = document.getElementById("sessionBadge");
+
+      const micToggleBtn = document.getElementById("micToggleBtn");
+      const micMeterFill = document.getElementById("micMeterFill");
+      const micMeta = document.getElementById("micMeta");
+
+      const textTurnForm = document.getElementById("textTurnForm");
+      const textInput = document.getElementById("textInput");
+      const sendTextBtn = document.getElementById("sendTextBtn");
+      const quickChips = document.querySelectorAll(".chip[data-text]");
+
+      const imageFileInput = document.getElementById("imageFileInput");
+      const imagePreview = document.getElementById("imagePreview");
+      const sendImageBtn = document.getElementById("sendImageBtn");
+
+      const transcriptList = document.getElementById("transcriptList");
+      const eventsList = document.getElementById("eventsList");
+      const debugLog = document.getElementById("debugLog");
+      const clearTranscriptBtn = document.getElementById("clearTranscriptBtn");
+      const clearEventsBtn = document.getElementById("clearEventsBtn");
+
+      // Connection & media state
+      let ws = null;
+      let activeSessionId = "";
+      let micActive = false;
+      let micStream = null;
+      let captureCtx = null;
+      let captureSource = null;
+      let captureNode = null;
+      let silentGain = null;
+      let workletBlobUrl = null;
+      let pcmAccumulator = [];
+      let sentChunksCount = 0;
+
+      // Audio playback state (24 kHz WebAudio queue)
+      let playbackCtx = null;
+      let nextPlayTime = 0;
+      const activeAudioNodes = new Set();
+      let interruptedTimer = null;
+
+      // Selected JPEG image state
+      let pendingImageB64 = null;
+
+      // Active streaming transcript bubbles keyed by role
+      const openBubbles = {
+        user: null,
+        assistant: null,
+      };
+
+      // Map draft_id -> card element so REST/WS confirmations can update draft cards
+      const draftCardElements = new Map();
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function nowTimeLabel() {
+        return new Date().toLocaleTimeString([], { hour12: false });
+      }
+
+      function logDebug(msg) {
+        const line = document.createElement("div");
+        line.className = "debug-line";
+        line.textContent = `[${nowTimeLabel()}] ${msg}`;
+        debugLog.appendChild(line);
+        while (debugLog.children.length > 60) {
+          debugLog.removeChild(debugLog.firstChild);
+        }
+        debugLog.scrollTop = debugLog.scrollHeight;
+      }
+
+      function setConnStatus(state, label) {
+        connStatusPill.className = "pill";
+        if (state) connStatusPill.classList.add(state);
+        connStatusText.textContent = label;
+      }
+
+      function setAudioState(state, label) {
+        audioStateBadge.className = "pill";
+        if (state) audioStateBadge.classList.add(state);
+        audioStateBadge.textContent = `Audio: ${label}`;
+      }
+
+      function deriveHttpBase(wsBase) {
+        const trimmed = wsBase.trim().replace(/\/+$/, "");
+        if (trimmed.startsWith("wss://")) return "https://" + trimmed.slice(6);
+        if (trimmed.startsWith("ws://")) return "http://" + trimmed.slice(5);
+        if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) return trimmed;
+        return "http://" + trimmed;
+      }
+
+      function buildWsUrl() {
+        const base = wsBaseInput.value.trim().replace(/\/+$/, "");
+        const shopId = shopIdInput.value.trim() || "shop_demo_01";
+        const typedSession = sessionIdInput.value.trim();
+        activeSessionId = typedSession || `sess_${Math.random().toString(16).slice(2, 14)}`;
+        sessionBadge.textContent = `Session: ${activeSessionId}`;
+        return `${base}/ws/voice/${encodeURIComponent(shopId)}?session_id=${encodeURIComponent(activeSessionId)}`;
+      }
+
+      function updateControlsForConnection(isConnected) {
+        connectBtn.disabled = isConnected;
+        disconnectBtn.disabled = !isConnected;
+        wsBaseInput.disabled = isConnected;
+        shopIdInput.disabled = isConnected;
+        sessionIdInput.disabled = isConnected;
+        micToggleBtn.disabled = !isConnected;
+        textInput.disabled = !isConnected;
+        sendTextBtn.disabled = !isConnected;
+        imageFileInput.disabled = !isConnected;
+        sendImageBtn.disabled = !isConnected || !pendingImageB64;
+        quickChips.forEach((chip) => {
+          chip.disabled = !isConnected;
+        });
+      }
+
+      // --- Transcript rendering ---
+      function ensureTranscriptNotEmpty() {
+        const empty = transcriptList.querySelector(".empty-state");
+        if (empty) empty.remove();
+      }
+
+      function appendSystemNote(text) {
+        ensureTranscriptNotEmpty();
+        const div = document.createElement("div");
+        div.className = "msg system";
+        div.textContent = `${nowTimeLabel()} · ${text}`;
+        transcriptList.appendChild(div);
+        transcriptList.scrollTop = transcriptList.scrollHeight;
+      }
+
+      function appendOrUpdateTranscript(role, text, isFinal) {
+        if (!text && !isFinal) return;
+        ensureTranscriptNotEmpty();
+
+        let bubble = openBubbles[role];
+        if (!bubble) {
+          bubble = document.createElement("div");
+          bubble.className = `msg ${role} ${isFinal ? "" : "streaming"}`;
+          bubble.innerHTML = `
+            <div class="msg-meta">
+              <span>${role === "user" ? "Shopkeeper" : "Parchi AI"}</span>
+              <span>${nowTimeLabel()}</span>
+            </div>
+            <div class="msg-text"></div>
+          `;
+          bubble._accumulated = "";
+          transcriptList.appendChild(bubble);
+          openBubbles[role] = bubble;
+        }
+
+        const textEl = bubble.querySelector(".msg-text");
+        if (text) {
+          const prev = bubble._accumulated || "";
+          if (!prev) {
+            bubble._accumulated = text;
+          } else if (text.startsWith(prev)) {
+            bubble._accumulated = text;
+          } else {
+            bubble._accumulated = prev + text;
+          }
+          textEl.textContent = bubble._accumulated;
+        }
+
+        if (isFinal) {
+          bubble.classList.remove("streaming");
+          openBubbles[role] = null;
+        }
+        transcriptList.scrollTop = transcriptList.scrollHeight;
+      }
+
+      function finalizeOpenBubble(role, suffix = "") {
+        const bubble = openBubbles[role];
+        if (!bubble) return;
+        bubble.classList.remove("streaming");
+        if (suffix) {
+          const textEl = bubble.querySelector(".msg-text");
+          textEl.textContent = `${bubble._accumulated || ""} ${suffix}`.trim();
+        }
+        openBubbles[role] = null;
+      }
+
+      // --- WebAudio 24 kHz Playback + Barge-in ---
+      function ensurePlaybackContext() {
+        if (!playbackCtx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          playbackCtx = new AudioCtx({ sampleRate: PLAYBACK_SAMPLE_RATE });
+        }
+        if (playbackCtx.state === "suspended") {
+          playbackCtx.resume().catch(() => {});
+        }
+        return playbackCtx;
+      }
+
+      function base64ToBytes(b64) {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function bytesToBase64(bytes) {
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(bin);
+      }
+
+      function enqueuePcm24kAudio(b64Data) {
+        if (!b64Data) return;
+        const ctx = ensurePlaybackContext();
+        const bytes = base64ToBytes(b64Data);
+        const sampleCount = Math.floor(bytes.length / 2);
+        if (sampleCount === 0) return;
+
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const floatSamples = new Float32Array(sampleCount);
+        for (let i = 0; i < sampleCount; i++) {
+          floatSamples[i] = view.getInt16(i * 2, true) / 32768.0;
+        }
+
+        const audioBuffer = ctx.createBuffer(1, sampleCount, PLAYBACK_SAMPLE_RATE);
+        audioBuffer.getChannelData(0).set(floatSamples);
+
+        const source = ctx.createBufferSource();
+        source.buffer = audioBuffer;
+        source.connect(ctx.destination);
+
+        const now = ctx.currentTime;
+        if (nextPlayTime < now) {
+          nextPlayTime = now + 0.015;
+        }
+
+        activeAudioNodes.add(source);
+        source.onended = () => {
+          activeAudioNodes.delete(source);
+          if (activeAudioNodes.size === 0) {
+            setAudioState("", "Idle");
+          }
+        };
+
+        source.start(nextPlayTime);
+        nextPlayTime += audioBuffer.duration;
+        setAudioState("speaking", "Speaking");
+      }
+
+      function handleBargeInStopAllAudio() {
+        const stoppedCount = activeAudioNodes.size;
+        for (const node of activeAudioNodes) {
+          try {
+            node.onended = null;
+            node.stop(0);
+            node.disconnect();
+          } catch (_) {
+            // Node may have already ended
+          }
+        }
+        activeAudioNodes.clear();
+        nextPlayTime = 0;
+        finalizeOpenBubble("assistant", "[interrupted]");
+        setAudioState("interrupted", `Barge-in (${stoppedCount} flushed)`);
+        if (interruptedTimer) clearTimeout(interruptedTimer);
+        interruptedTimer = setTimeout(() => {
+          if (activeAudioNodes.size === 0) {
+            setAudioState("", "Idle");
+          }
+        }, 1200);
+        logDebug(`Barge-in received: cleared ${stoppedCount} queued/playing audio node(s)`);
+      }
+
+      // --- Microphone Capture (16 kHz mono Int16 PCM / ~100ms chunks) ---
+      function downsampleTo16kInt16(float32Input, inputSampleRate) {
+        if (inputSampleRate === TARGET_INPUT_SAMPLE_RATE) {
+          const out = new Int16Array(float32Input.length);
+          for (let i = 0; i < float32Input.length; i++) {
+            const s = Math.max(-1, Math.min(1, float32Input[i]));
+            out[i] = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+          }
+          return out;
+        }
+
+        const ratio = inputSampleRate / TARGET_INPUT_SAMPLE_RATE;
+        const outLength = Math.floor(float32Input.length / ratio);
+        const out = new Int16Array(outLength);
+
+        for (let i = 0; i < outLength; i++) {
+          const start = Math.floor(i * ratio);
+          const end = Math.min(float32Input.length, Math.floor((i + 1) * ratio));
+          let sum = 0;
+          let count = 0;
+          for (let j = start; j < end; j++) {
+            sum += float32Input[j];
+            count++;
+          }
+          const avg = count > 0 ? sum / count : float32Input[start] || 0;
+          const clamped = Math.max(-1, Math.min(1, avg));
+          out[i] = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767);
+        }
+        return out;
+      }
+
+      function pushMicSamples(float32Chunk, inputSampleRate) {
+        // Compute RMS for UI meter
+        let sumSq = 0;
+        for (let i = 0; i < float32Chunk.length; i++) {
+          sumSq += float32Chunk[i] * float32Chunk[i];
+        }
+        const rms = Math.sqrt(sumSq / Math.max(1, float32Chunk.length));
+        const levelPct = Math.min(100, Math.round(rms * 320));
+        micMeterFill.style.width = `${levelPct}%`;
+
+        const int16 = downsampleTo16kInt16(float32Chunk, inputSampleRate);
+        for (let i = 0; i < int16.length; i++) {
+          pcmAccumulator.push(int16[i]);
+        }
+
+        while (pcmAccumulator.length >= INPUT_CHUNK_SAMPLES) {
+          const slice = pcmAccumulator.splice(0, INPUT_CHUNK_SAMPLES);
+          const bytes = new Uint8Array(slice.length * 2);
+          const view = new DataView(bytes.buffer);
+          for (let i = 0; i < slice.length; i++) {
+            view.setInt16(i * 2, slice[i], true);
+          }
+
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: "audio_chunk",
+              data: bytesToBase64(bytes),
+            }));
+            sentChunksCount++;
+            micMeta.textContent = `16kHz PCM · ${sentChunksCount} chunks`;
+          }
+        }
+      }
+
+      async function startMic() {
+        if (micActive) return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          appendSystemNote("Connect WebSocket before starting microphone.");
+          return;
+        }
+        ensurePlaybackContext();
+
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch (err) {
+          // Retry with minimal constraint if browser rejects optional constraints
+          try {
+            micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch (fallbackErr) {
+            logDebug(`Mic permission error: ${fallbackErr.message}`);
+            appendSystemNote(`Microphone error: ${fallbackErr.message}`);
+            return;
+          }
+        }
+
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        captureCtx = new AudioCtx();
+        await captureCtx.resume();
+
+        captureSource = captureCtx.createMediaStreamSource(micStream);
+        silentGain = captureCtx.createGain();
+        silentGain.gain.value = 0;
+        silentGain.connect(captureCtx.destination);
+
+        pcmAccumulator = [];
+        sentChunksCount = 0;
+
+        let usedWorklet = false;
+        if (window.AudioWorkletNode && captureCtx.audioWorklet) {
+          try {
+            const workletCode = `
+              class PcmCaptureProcessor extends AudioWorkletProcessor {
+                process(inputs) {
+                  const input = inputs[0];
+                  if (input && input[0] && input[0].length) {
+                    this.port.postMessage(input[0].slice(0));
+                  }
+                  return true;
+                }
+              }
+              registerProcessor("parchi-pcm-capture", PcmCaptureProcessor);
+            `;
+            workletBlobUrl = URL.createObjectURL(
+              new Blob([workletCode], { type: "application/javascript" })
+            );
+            await captureCtx.audioWorklet.addModule(workletBlobUrl);
+            const workletNode = new AudioWorkletNode(captureCtx, "parchi-pcm-capture");
+            workletNode.port.onmessage = (event) => {
+              if (micActive && event.data) {
+                pushMicSamples(event.data, captureCtx.sampleRate);
+              }
+            };
+            captureSource.connect(workletNode);
+            workletNode.connect(silentGain);
+            captureNode = workletNode;
+            usedWorklet = true;
+          } catch (err) {
+            logDebug(`AudioWorklet unavailable, falling back to ScriptProcessor: ${err.message}`);
+          }
+        }
+
+        if (!usedWorklet) {
+          const processor = captureCtx.createScriptProcessor(4096, 1, 1);
+          processor.onaudioprocess = (event) => {
+            if (!micActive) return;
+            const input = event.inputBuffer.getChannelData(0);
+            pushMicSamples(input, captureCtx.sampleRate);
+          };
+          captureSource.connect(processor);
+          processor.connect(silentGain);
+          captureNode = processor;
+        }
+
+        micActive = true;
+        micToggleBtn.textContent = "Stop Mic";
+        micToggleBtn.classList.add("mic-active");
+        micMeta.textContent = `16kHz PCM (${captureCtx.sampleRate}Hz → 16kHz)`;
+        logDebug(`Mic started at hardware rate ${captureCtx.sampleRate} Hz`);
+      }
+
+      function stopMic() {
+        micActive = false;
+        micToggleBtn.textContent = "Start Mic";
+        micToggleBtn.classList.remove("mic-active");
+        micMeterFill.style.width = "0%";
+        micMeta.textContent = "16kHz PCM off";
+        pcmAccumulator = [];
+
+        if (captureNode) {
+          try {
+            if (captureNode.port) captureNode.port.onmessage = null;
+            captureNode.onaudioprocess = null;
+            captureNode.disconnect();
+          } catch (_) {}
+          captureNode = null;
+        }
+        if (captureSource) {
+          try { captureSource.disconnect(); } catch (_) {}
+          captureSource = null;
+        }
+        if (silentGain) {
+          try { silentGain.disconnect(); } catch (_) {}
+          silentGain = null;
+        }
+        if (workletBlobUrl) {
+          URL.revokeObjectURL(workletBlobUrl);
+          workletBlobUrl = null;
+        }
+        if (captureCtx) {
+          captureCtx.close().catch(() => {});
+          captureCtx = null;
+        }
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+          micStream = null;
+        }
+      }
+
+      // --- UI Event Cards Rendering & REST Order Confirm/Cancel ---
+      function ensureEventsNotEmpty() {
+        const empty = eventsList.querySelector(".empty-state");
+        if (empty) empty.remove();
+      }
+
+      function formatInr(amount) {
+        const num = Number(amount || 0);
+        return `₹${num.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+      }
+
+      function renderSupplierGroupsHtml(orders, isDispatched) {
+        if (!Array.isArray(orders) || orders.length === 0) {
+          return `<div style="color:var(--muted);font-size:12px;">No supplier lines in payload.</div>`;
+        }
+        return orders.map((group) => {
+          const items = Array.isArray(group.items) ? group.items : [];
+          const rows = items.map((item) => {
+            const lineTotal = item.line_total_inr ?? (Number(item.qty || 0) * Number(item.unit_price_inr || 0));
+            const savings = Number(item.line_savings_inr || 0);
+            return `
+              <tr>
+                <td>${escapeHtml(item.sku_name || item.sku_id)}</td>
+                <td class="num">${escapeHtml(item.qty)} ${escapeHtml(item.unit || "")}</td>
+                <td class="num">${formatInr(item.unit_price_inr)}</td>
+                <td class="num">${formatInr(lineTotal)}</td>
+                <td class="num" style="color:${savings > 0 ? "#86efac" : "var(--muted)"}">${savings > 0 ? formatInr(savings) : "-"}</td>
+              </tr>
+            `;
+          }).join("");
+
+          const channelLabel = isDispatched ? group.dispatch_channel : group.channel;
+          const rightMeta = isDispatched
+            ? `<span class="badge green">${escapeHtml(group.dispatch_status || "DISPATCHED")}</span>`
+            : `<span class="badge muted">${escapeHtml(group.delivery_eta_text || "")}</span>`;
+          const totalAmount = isDispatched ? group.total_inr : group.subtotal_inr;
+
+          return `
+            <div class="supplier-group">
+              <div class="supplier-head">
+                <div>
+                  <span>${escapeHtml(group.supplier_name || group.supplier_id)}</span>
+                  <span class="badge blue" style="margin-left:6px;">${escapeHtml(channelLabel || "whatsapp")}</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  ${rightMeta}
+                  <strong style="font-family:var(--mono);">${formatInr(totalAmount)}</strong>
+                </div>
+              </div>
+              ${isDispatched && group.external_ref ? `<div style="font-size:11px;color:var(--muted);font-family:var(--mono);margin-bottom:5px;">Ref: ${escapeHtml(group.external_ref)}</div>` : ""}
+              <table class="line-items">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th class="num">Qty</th>
+                    <th class="num">Rate</th>
+                    <th class="num">Total</th>
+                    <th class="num">Saved</th>
+                  </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </div>
+          `;
+        }).join("");
+      }
+
+      async function handleDraftAction(action, draftId, cardEl, confirmBtn, cancelBtn, feedbackEl, statusBadgeEl) {
+        const shopId = shopIdInput.value.trim() || "shop_demo_01";
+        const httpBase = deriveHttpBase(wsBaseInput.value);
+        const url = `${httpBase}/api/v1/shops/${encodeURIComponent(shopId)}/orders/${encodeURIComponent(draftId)}/${action}`;
+
+        confirmBtn.disabled = true;
+        cancelBtn.disabled = true;
+        feedbackEl.textContent = `${action === "confirm" ? "Confirming" : "Cancelling"}...`;
+        feedbackEl.style.color = "var(--muted)";
+
+        try {
+          const resp = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: action === "confirm" ? JSON.stringify({ confirmation_source: "tap" }) : undefined,
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(data.detail || `HTTP ${resp.status}`);
+          }
+
+          const newStatus = data.status || (action === "confirm" ? "CONFIRMED" : "CANCELLED");
+          statusBadgeEl.textContent = newStatus;
+          statusBadgeEl.className = `badge ${newStatus === "CONFIRMED" ? "green" : "red"}`;
+          feedbackEl.textContent = action === "confirm"
+            ? (data.already_confirmed ? "Already confirmed (idempotent)" : `Dispatched ${Array.isArray(data.orders) ? data.orders.length : ""} PO(s)`)
+            : (data.message || "Cancelled");
+          feedbackEl.style.color = newStatus === "CONFIRMED" ? "#86efac" : "#fca5a5";
+          logDebug(`REST ${action} ${draftId} -> ${newStatus}`);
+        } catch (err) {
+          confirmBtn.disabled = false;
+          cancelBtn.disabled = false;
+          feedbackEl.textContent = `Error: ${err.message}`;
+          feedbackEl.style.color = "#fca5a5";
+          logDebug(`REST ${action} failed for ${draftId}: ${err.message}`);
+        }
+      }
+
+      function renderUiEventCard(eventType, payload) {
+        ensureEventsNotEmpty();
+        const card = document.createElement("div");
+        card.className = `event-card ${eventType}`;
+
+        if (eventType === "ORDER_DRAFT_CREATED") {
+          const draftId = payload.draft_id || "unknown_draft";
+          const status = payload.status || "AWAITING_CONFIRMATION";
+          card.innerHTML = `
+            <div class="card-top">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="badge amber">ORDER_DRAFT_CREATED</span>
+                <span style="font-family:var(--mono);font-size:12px;">${escapeHtml(draftId)}</span>
+              </div>
+              <span class="badge amber draft-status-badge">${escapeHtml(status)}</span>
+            </div>
+            <div class="card-metrics">
+              <span>Total: <strong>${formatInr(payload.total_inr)}</strong></span>
+              <span style="color:#86efac;">Savings: <strong>${formatInr(payload.total_savings_inr)}</strong></span>
+              <span style="color:var(--muted);font-size:12px;">${nowTimeLabel()}</span>
+            </div>
+            ${renderSupplierGroupsHtml(payload.orders, false)}
+            <div class="card-actions">
+              <button type="button" class="success btn-confirm">Confirm Order</button>
+              <button type="button" class="danger btn-cancel">Cancel Draft</button>
+              <span class="action-feedback"></span>
+            </div>
+          `;
+
+          const confirmBtn = card.querySelector(".btn-confirm");
+          const cancelBtn = card.querySelector(".btn-cancel");
+          const feedbackEl = card.querySelector(".action-feedback");
+          const statusBadgeEl = card.querySelector(".draft-status-badge");
+
+          if (status !== "AWAITING_CONFIRMATION") {
+            confirmBtn.disabled = true;
+            cancelBtn.disabled = true;
+          }
+
+          confirmBtn.addEventListener("click", () =>
+            handleDraftAction("confirm", draftId, card, confirmBtn, cancelBtn, feedbackEl, statusBadgeEl)
+          );
+          cancelBtn.addEventListener("click", () =>
+            handleDraftAction("cancel", draftId, card, confirmBtn, cancelBtn, feedbackEl, statusBadgeEl)
+          );
+
+          draftCardElements.set(draftId, { card, confirmBtn, cancelBtn, feedbackEl, statusBadgeEl });
+        } else if (eventType === "ORDER_DISPATCHED") {
+          const draftId = payload.draft_id || "";
+          card.innerHTML = `
+            <div class="card-top">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="badge green">ORDER_DISPATCHED</span>
+                <span style="font-family:var(--mono);font-size:12px;">${escapeHtml(draftId)}</span>
+              </div>
+              <span class="badge green">${escapeHtml(payload.confirmation_source || "voice")}</span>
+            </div>
+            <div class="card-metrics">
+              <span>Dispatched Total: <strong>${formatInr(payload.total_inr)}</strong></span>
+              <span style="color:#86efac;">Savings: <strong>${formatInr(payload.total_savings_inr)}</strong></span>
+              <span style="color:var(--muted);font-size:12px;">${nowTimeLabel()}</span>
+            </div>
+            ${renderSupplierGroupsHtml(payload.orders, true)}
+          `;
+
+          // Sync existing draft card if present
+          const linked = draftCardElements.get(draftId);
+          if (linked) {
+            linked.confirmBtn.disabled = true;
+            linked.cancelBtn.disabled = true;
+            linked.statusBadgeEl.textContent = payload.status || "CONFIRMED";
+            linked.statusBadgeEl.className = "badge green draft-status-badge";
+            linked.feedbackEl.textContent = `Confirmed via ${payload.confirmation_source || "voice"}`;
+            linked.feedbackEl.style.color = "#86efac";
+          }
+        } else if (eventType === "STOCK_UPDATED") {
+          const delta = Number(payload.qty_delta || 0);
+          const deltaStr = delta > 0 ? `+${delta}` : `${delta}`;
+          const deltaClass = delta >= 0 ? "green" : "amber";
+          card.innerHTML = `
+            <div class="card-top">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="badge blue">STOCK_UPDATED</span>
+                <strong>${escapeHtml(payload.name || payload.sku_id)}</strong>
+              </div>
+              <span class="badge ${deltaClass}">${escapeHtml(deltaStr)} ${escapeHtml(payload.unit || "")}</span>
+            </div>
+            <div class="card-metrics">
+              <span>Current Qty: <strong>${escapeHtml(payload.current_qty)} ${escapeHtml(payload.unit || "")}</strong></span>
+              <span>Days Left: <strong>${escapeHtml(payload.days_left ?? "-")}</strong></span>
+              <span style="color:var(--muted);">Reason: ${escapeHtml(payload.reason || "-")}</span>
+            </div>
+          `;
+        } else if (eventType === "BILL_SCANNED") {
+          const inv = payload.invoice || {};
+          const items = Array.isArray(inv.items) ? inv.items : [];
+          const updated = Array.isArray(payload.updated_skus) ? payload.updated_skus : [];
+          const unmatched = Array.isArray(payload.unmatched_items) ? payload.unmatched_items : [];
+          const rows = items.map((item) => `
+            <tr>
+              <td>${escapeHtml(item.sku_name || item.sku_id)}</td>
+              <td class="num">${escapeHtml(item.qty)} ${escapeHtml(item.unit || "")}</td>
+              <td class="num">${formatInr(item.unit_price_inr)}</td>
+            </tr>
+          `).join("");
+
+          card.innerHTML = `
+            <div class="card-top">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="badge purple">BILL_SCANNED</span>
+                <strong>${escapeHtml(inv.supplier_name || "Supplier Bill")}</strong>
+              </div>
+              <span style="font-family:var(--mono);font-size:12px;color:var(--muted);">${escapeHtml(inv.invoice_id || "")} · ${escapeHtml(inv.invoice_date || "")}</span>
+            </div>
+            <div class="card-metrics">
+              <span>Invoice Total: <strong>${formatInr(inv.total_inr)}</strong></span>
+              <span style="color:#86efac;">Updated SKUs: <strong>${updated.length}</strong></span>
+              ${unmatched.length ? `<span style="color:#fca5a5;">Unmatched: <strong>${escapeHtml(unmatched.join(", "))}</strong></span>` : ""}
+            </div>
+            ${items.length ? `
+              <table class="line-items">
+                <thead>
+                  <tr><th>SKU</th><th class="num">Qty</th><th class="num">Unit Price</th></tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            ` : ""}
+          `;
+        } else {
+          card.innerHTML = `
+            <div class="card-top">
+              <span class="badge muted">${escapeHtml(eventType)}</span>
+              <span style="color:var(--muted);font-size:12px;">${nowTimeLabel()}</span>
+            </div>
+            <pre style="margin:0;font-family:var(--mono);font-size:12px;overflow:auto;">${escapeHtml(JSON.stringify(payload, null, 2))}</pre>
+          `;
+        }
+
+        eventsList.prepend(card);
+      }
+
+      // --- WebSocket Lifecycle ---
+      function connect() {
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+          return;
+        }
+        ensurePlaybackContext();
+        const url = buildWsUrl();
+        setConnStatus("connecting", "Connecting...");
+        logDebug(`Connecting to ${url}`);
+
+        try {
+          ws = new WebSocket(url);
+        } catch (err) {
+          setConnStatus("error", "Invalid URL");
+          logDebug(`WebSocket init error: ${err.message}`);
+          return;
+        }
+
+        ws.onopen = () => {
+          setConnStatus("connected", "Connected");
+          updateControlsForConnection(true);
+          appendSystemNote(`Connected to ${shopIdInput.value.trim() || "shop_demo_01"} (${activeSessionId})`);
+          logDebug("WebSocket connected");
+        };
+
+        ws.onmessage = (event) => {
+          let frame;
+          try {
+            frame = JSON.parse(event.data);
+          } catch (err) {
+            logDebug(`Non-JSON WS frame: ${String(event.data).slice(0, 80)}`);
+            return;
+          }
+
+          switch (frame.type) {
+            case "audio_chunk":
+              enqueuePcm24kAudio(frame.data);
+              break;
+            case "interrupted":
+              handleBargeInStopAllAudio();
+              break;
+            case "turn_complete":
+              finalizeOpenBubble("user");
+              finalizeOpenBubble("assistant");
+              logDebug("Turn complete");
+              break;
+            case "metrics":
+              if (typeof frame.ttfa_ms === "number") {
+                ttfaBadge.textContent = `TTFA: ${frame.ttfa_ms} ms`;
+                logDebug(`Metrics: ttfa_ms=${frame.ttfa_ms}`);
+              }
+              break;
+            case "transcript":
+              appendOrUpdateTranscript(
+                frame.role === "user" ? "user" : "assistant",
+                frame.text || "",
+                Boolean(frame.is_final)
+              );
+              break;
+            case "ui_event":
+              logDebug(`UI event: ${frame.event}`);
+              renderUiEventCard(frame.event, frame.payload || {});
+              break;
+            default:
+              logDebug(`Unhandled frame type: ${frame.type}`);
+          }
+        };
+
+        ws.onerror = () => {
+          setConnStatus("error", "Error");
+          logDebug("WebSocket encountered an error");
+        };
+
+        ws.onclose = (event) => {
+          stopMic();
+          handleBargeInStopAllAudio();
+          setAudioState("", "Idle");
+          updateControlsForConnection(false);
+          setConnStatus("", `Closed (${event.code})`);
+          appendSystemNote(`Disconnected (code=${event.code})`);
+          logDebug(`WebSocket closed (code=${event.code}, reason=${event.reason || "none"})`);
+          ws = null;
+        };
+      }
+
+      function disconnect() {
+        stopMic();
+        handleBargeInStopAllAudio();
+        if (ws) {
+          ws.close(1000, "User disconnected");
+        }
+      }
+
+      // --- Text & Image Senders ---
+      function sendTextTurn(text) {
+        const cleaned = text.trim();
+        if (!cleaned || !ws || ws.readyState !== WebSocket.OPEN) return;
+        ensurePlaybackContext();
+        ws.send(JSON.stringify({ type: "text_input", text: cleaned }));
+        finalizeOpenBubble("user");
+        appendOrUpdateTranscript("user", cleaned, true);
+        logDebug(`Sent text_input: "${cleaned}"`);
+      }
+
+      function prepareImageFile(file) {
+        if (!file) {
+          pendingImageB64 = null;
+          imagePreview.style.display = "none";
+          sendImageBtn.disabled = true;
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1280;
+            let width = img.naturalWidth || img.width;
+            let height = img.naturalHeight || img.height;
+            if (width > maxDim || height > maxDim) {
+              const scale = maxDim / Math.max(width, height);
+              width = Math.round(width * scale);
+              height = Math.round(height * scale);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+            pendingImageB64 = dataUrl.replace(/^data:image\/jpeg;base64,/i, "");
+            imagePreview.src = dataUrl;
+            imagePreview.style.display = "block";
+            sendImageBtn.disabled = !(ws && ws.readyState === WebSocket.OPEN);
+            logDebug(`Prepared JPEG frame (${width}x${height}, ${pendingImageB64.length} b64 chars)`);
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function sendImageFrame() {
+        if (!pendingImageB64 || !ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(JSON.stringify({ type: "video_frame", data: pendingImageB64 }));
+        appendSystemNote("Sent JPEG bill/camera frame (video_frame)");
+        logDebug("Sent video_frame JPEG payload");
+      }
+
+      // --- Event Listeners ---
+      connectBtn.addEventListener("click", connect);
+      disconnectBtn.addEventListener("click", disconnect);
+      micToggleBtn.addEventListener("click", () => {
+        if (micActive) stopMic();
+        else startMic();
+      });
+
+      textTurnForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        sendTextTurn(textInput.value);
+        textInput.value = "";
+      });
+
+      quickChips.forEach((chip) => {
+        chip.disabled = true;
+        chip.addEventListener("click", () => {
+          sendTextTurn(chip.dataset.text || "");
+        });
+      });
+
+      imageFileInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        prepareImageFile(file);
+      });
+
+      sendImageBtn.addEventListener("click", sendImageFrame);
+
+      clearTranscriptBtn.addEventListener("click", () => {
+        openBubbles.user = null;
+        openBubbles.assistant = null;
+        transcriptList.innerHTML = `<div class="empty-state">Transcript cleared.</div>`;
+      });
+
+      clearEventsBtn.addEventListener("click", () => {
+        draftCardElements.clear();
+        eventsList.innerHTML = `<div class="empty-state">Event cards cleared.</div>`;
+      });
+
+      updateControlsForConnection(false);
+    })();
+  </script>
+</body>
+</html>

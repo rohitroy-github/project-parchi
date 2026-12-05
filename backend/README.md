@@ -1,0 +1,190 @@
+# Parchi Backend
+
+Voice-first inventory, khata, demand forecasting, and two-phase procurement backend for Indian kirana stores, built with Python 3.12, FastAPI, Google Agent Development Kit (`google-adk`), Gemini Live API, and Google Cloud Platform.
+
+---
+
+## Repository Layout
+
+```text
+Parchi-Backend/
+├── app/
+│   ├── main.py                  # FastAPI entrypoint, lifespan, CORS, routers
+│   ├── config.py                # Pydantic BaseSettings + JSON logging
+│   ├── telemetry.py             # OpenTelemetry Cloud Trace + TTFA timer
+│   ├── schemas/                 # Pydantic v2 domain & WS/REST/PubSub schemas
+│   ├── services/                # Firestore, BigQuery, GCS, Pub/Sub, Gmail, Sheets, Comms
+│   ├── tools/                   # Clerk, Forecast, Procurement tools + session UI event bus
+│   ├── agents/                  # store_manager (Live) + search/clerk/forecaster/procurement
+│   └── api/                     # WS /ws/voice/{shop_id}, REST routes, Pub/Sub worker
+├── scripts/
+│   ├── setup_gcp.sh             # Provision APIs, Firestore, BQ, GCS, Pub/Sub, AR, IAM, Secrets
+│   ├── create_bq_views.sql      # BigQuery parchi_analytics.sales_daily + v_sku_burn_rate
+│   ├── seed_demo_data.py        # Idempotent demo seeder for shop_demo_01 (28 SKUs + 30d sales)
+│   └── test_voice_client.html   # Browser test harness (16kHz mic, 24kHz audio, barge-in, UI cards)
+├── tests/                       # Unit & integration tests (pytest)
+├── Dockerfile                   # python:3.12-slim Cloud Run container
+├── .dockerignore
+├── cloudbuild.yaml              # Artifact Registry build + Cloud Run deploy w/ session affinity
+├── requirements.txt
+└── .env.example
+```
+
+---
+
+## 1. Run Locally (Development & Testing)
+
+### Prerequisites
+- Python **3.12+**
+- A Gemini API key (`GOOGLE_API_KEY` from Google AI Studio) **or** `gcloud auth application-default login` with Vertex AI enabled.
+
+### Step 1: Create Virtual Environment & Install Dependencies
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+### Step 2: Configure Environment Variables
+```bash
+cp .env.example .env
+```
+
+Edit `.env` for local development:
+
+- **Option A — Fully Local In-Memory Data + Gemini AI Studio Key (fastest for local voice testing):**
+  ```dotenv
+  LOCAL_DEV=true
+  GOOGLE_GENAI_USE_VERTEXAI=false
+  GOOGLE_API_KEY=your-gemini-api-key
+  LIVE_MODEL_ID=gemini-2.5-flash-native-audio-preview-12-2025
+  SPECIALIST_MODEL_ID=gemini-2.5-flash
+  MOCK_EXTERNAL_COMMS=true
+  USE_VERTEX_SESSIONS=false
+  DEFAULT_SHOP_CITY=Kolkata
+  ```
+  *(Note: When `gemini-4-live` / `gemini-4-hydrogen` are enabled on your Vertex AI project/region, keep the defaults from `.env.example`.)*
+
+- **Option B — Local Server Connected to Live GCP (Firestore, BigQuery, GCS, Vertex AI):**
+  ```bash
+  gcloud auth application-default login
+  ```
+  Set `LOCAL_DEV=false` and `GOOGLE_GENAI_USE_VERTEXAI=true` with your `GCP_PROJECT_ID` and `GCS_BILLS_BUCKET` in `.env`.
+
+### Step 3: Validate the Demo Seeder Locally
+```bash
+python scripts/seed_demo_data.py --local
+```
+
+### Step 4: Run the FastAPI Server
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8080 --ws websockets --reload
+```
+
+Verify the server is healthy and inspect seeded endpoints:
+```bash
+curl http://localhost:8080/health
+curl http://localhost:8080/api/v1/shops/shop_demo_01/alerts
+curl http://localhost:8080/api/v1/shops/shop_demo_01/inventory
+```
+
+### Step 5: Run Unit & Integration Tests
+```bash
+pytest -v
+```
+
+---
+
+## 2. Test Hinglish Voice & Barge-In Locally (`scripts/test_voice_client.html`)
+
+When `LOCAL_DEV=true`, the FastAPI server automatically seeds `shop_demo_01` in memory and serves `scripts/test_voice_client.html` at `http://localhost:8080/demo`.
+
+Open in Chrome (while Uvicorn is running on port `8080`):
+```text
+http://localhost:8080/demo
+```
+
+*(Alternatively, serve `scripts/` separately on port `3000` with `python3 -m http.server 3000 --directory scripts` and open `http://localhost:3000/test_voice_client.html` — browsers restrict microphone access on `file://` URLs.)*
+
+1. Keep WebSocket Base URL as `ws://localhost:8080` and Shop ID as `shop_demo_01`.
+2. Click **Connect**, then **Start Mic** (or use the text input / quick Hinglish chips).
+3. Test live flows:
+   - **Stock check:** *"Bhaiya mustard oil aur atta kitna bacha hai?"*
+   - **Barge-in test:** Interrupt Parchi mid-sentence to verify `{"type": "interrupted"}` immediately flushes the 24 kHz audio playback queue.
+   - **Two-phase procurement:** *"15 litre tel aur 20 kilo cheeni order kar do"* -> verify `ORDER_DRAFT_CREATED` card + savings appear, then say *"Haan, bhej do"* or tap **Confirm Order**.
+   - **Telemetry:** Watch the live `TTFA: <ms>` badge and transcript log.
+
+---
+
+## 3. Provision Google Cloud Resources (`scripts/setup_gcp.sh`)
+
+Ensure `gcloud` and `bq` are installed and authenticated (`gcloud auth login`), then run:
+
+```bash
+export GCP_PROJECT_ID="your-gcp-project-id"
+export GCP_REGION="asia-south1"
+
+chmod +x scripts/setup_gcp.sh
+./scripts/setup_gcp.sh
+```
+
+This idempotently enables required GCP APIs (`aiplatform`, `run`, `firestore`, `bigquery`, `pubsub`, `storage`, `secretmanager`, `cloudtrace`, `sheets`, `gmail`, `artifactregistry`, `cloudbuild`), creates the Firestore Native database, creates BigQuery `parchi_analytics.sales_daily` and `v_sku_burn_rate`, provisions the GCS bucket, Pub/Sub topic/subscription, Artifact Registry repo (`parchi-repo`), service account IAM roles, and Secret Manager placeholders.
+
+### Populate Secret Manager Secrets (Before Deploying)
+Add secret versions for the Secret Manager placeholders created by `setup_gcp.sh`:
+
+```bash
+# If using AI Studio fallback key (otherwise leave empty placeholder)
+printf '%s' "your-gemini-api-key" | gcloud secrets versions add parchi-google-api-key \
+  --data-file=- --project="${GCP_PROJECT_ID}"
+
+# Gmail OAuth / Service Account JSON for real supplier PO emails
+gcloud secrets versions add parchi-gmail-credentials \
+  --data-file=/path/to/gmail-credentials.json --project="${GCP_PROJECT_ID}"
+```
+
+Grant the Cloud Run / Cloud Build service account permission to deploy if needed, and verify `parchi-backend-sa@${GCP_PROJECT_ID}.iam.gserviceaccount.com` has `roles/secretmanager.secretAccessor` (already bound by `setup_gcp.sh`).
+
+---
+
+## 4. Seed Demo Data into Firestore & BigQuery (`scripts/seed_demo_data.py`)
+
+With `LOCAL_DEV=false` (or GCP env vars exported) and ADC configured:
+
+```bash
+export GCP_PROJECT_ID="your-gcp-project-id"
+export DEMO_SUPPLIER_EMAIL="your-demo-inbox@example.com"
+export LOCAL_DEV="false"
+
+python scripts/seed_demo_data.py --shop-id shop_demo_01
+```
+
+Optional flags:
+- `--local`: Dry-run against the in-memory store without touching GCP.
+- `--skip-bq`: Seed Firestore collections (`inventory`, `khata`, `invoices`, `supplier_quotes`) without reloading 30 days of BigQuery `sales_daily` rows.
+
+---
+
+## 5. Deploy to Cloud Run (`gcloud builds submit`)
+
+Build the container image from `Dockerfile`, push to Artifact Registry (`${REGION}-docker.pkg.dev/${PROJECT_ID}/parchi-repo/parchi-backend`), and deploy to Cloud Run with `--session-affinity`, `--min-instances=1`, `--max-instances=5`, `--timeout=3600`, `--memory=2Gi`, `--cpu=2`, and Secret Manager bindings:
+
+```bash
+gcloud builds submit \
+  --project="${GCP_PROJECT_ID}" \
+  --config=cloudbuild.yaml \
+  --substitutions=_REGION=asia-south1,_DEMO_SUPPLIER_EMAIL=your-demo-inbox@example.com \
+  .
+```
+
+Once deployed, fetch your Cloud Run service URL and test `/health` and `wss://<cloud-run-host>/ws/voice/shop_demo_01`:
+
+```bash
+SERVICE_URL=$(gcloud run services describe parchi-backend \
+  --project="${GCP_PROJECT_ID}" \
+  --region=asia-south1 \
+  --format='value(status.url)')
+
+curl "${SERVICE_URL}/health"
+```

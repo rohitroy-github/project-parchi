@@ -1,0 +1,1 @@
+"""Parchi Backend application package."""
