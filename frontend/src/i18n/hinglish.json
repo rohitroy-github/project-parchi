@@ -1,0 +1,197 @@
+{
+  "app": {
+    "name": "Parchi",
+    "tagline": "Kagaz chhodo, Parchi ko bolo."
+  },
+  "language": {
+    "label": "Bhasha",
+    "greeting": "Namaste! Main Parchi hoon."
+  },
+  "field": {
+    "shopkeeperName": "Aapka naam",
+    "shopName": "Dukaan ka naam",
+    "phone": "Phone number",
+    "email": "Email",
+    "password": "Password",
+    "gst": "GST number (zaroori nahi)",
+    "language": "Bhasha",
+    "city": "Shahar",
+    "showPassword": "Password dikhao",
+    "hidePassword": "Password chhupao"
+  },
+  "validation": {
+    "required": "Ye bharna zaroori hai",
+    "nameLength": "Naam 2 se 60 akshar ka ho",
+    "shopNameLength": "Dukaan ka naam 2 se 80 akshar ka ho",
+    "phone": "10 ank ka mobile number daaliye",
+    "email": "Sahi email daaliye",
+    "password": "Password kam se kam 6 akshar ka ho",
+    "gst": "GST number 15 akshar ka hota hai, check karein",
+    "city": "Shahar ka naam 2 se 60 akshar ka ho"
+  },
+  "auth": {
+    "login": {
+      "title": "Login karein",
+      "submit": "Login karein",
+      "noAccount": "Naya account?",
+      "toSignUp": "Sign up karein"
+    },
+    "signUp": {
+      "title": "Naya account banayein",
+      "submit": "Account banao",
+      "haveAccount": "Pehle se account hai?",
+      "toLogin": "Login karein"
+    },
+    "google": "Google se login karein",
+    "completeProfile": {
+      "title": "Apni dukaan ke baare mein bataiye",
+      "submit": "Aage chalo"
+    },
+    "error": {
+      "emailInUse": "Is email se account pehle se hai. Login karein?",
+      "wrongCredentials": "Email ya password galat hai",
+      "network": "Internet nahi hai, phir se koshish karein",
+      "tooManyRequests": "Thodi der baad koshish karein",
+      "generic": "Kuch gadbad hui, phir se koshish karein"
+    },
+    "logout": "Log out"
+  },
+  "tabs": {
+    "bolo": "Bolo",
+    "maal": "Maal",
+    "khata": "Khata",
+    "order": "Order"
+  },
+  "home": {
+    "greeting": "Namaste, {{name}} ji",
+    "todaySales": "Aaj ki bikri",
+    "udhaarTotal": "Udhaar baaki",
+    "mic": "Dabao aur bolo",
+    "trySaying": "Aise boliye",
+    "moreAlerts": "{{n}} aur",
+    "orderNow": "Order karo",
+    "profile": "Profile aur settings"
+  },
+  "chips": {
+    "attaQuery": "Atta kitna bacha hai?",
+    "udhaar": "Ramesh ka 200 udhaar likho",
+    "order": "Mishra Traders ko 10 kilo chawal order kar do"
+  },
+  "voice": {
+    "listening": "Sun raha hoon…",
+    "thinking": "Samajh raha hoon…",
+    "stop": "Band karo",
+    "noSpeech": "Kuch suna nahi, phir se boliye",
+    "micLabel": "Bolne ke liye dabaiye",
+    "permissionTitle": "Mic ki permission chahiye",
+    "openSettings": "Settings kholo",
+    "typeInstead": "Likh kar bhejo",
+    "replay": "Phir se suno",
+    "connecting": "Parchi se jod rahe hain…",
+    "disconnected": "Parchi se jud nahi paaye. Internet check karein.",
+    "send": "Bhejo",
+    "typeHere": "Yahan likhiye…",
+    "mock": "Demo mode",
+    "micUnavailable": "Is phone par bolna abhi band hai, likh kar bhejiye"
+  },
+  "confirm": {
+    "orderTitle": "Order pakka karein?",
+    "yes": "Haan, bhej do",
+    "no": "Nahi, mat bhejo",
+    "replay": "Phir se suno",
+    "saved": "Pichli baar se {{amount}} sasta",
+    "sent": "Order bhej diya ✓",
+    "whatChange": "Kya badalna hai?",
+    "retry": "Phir se banao",
+    "sentTo": "{{supplier}} ko {{channel}} se bhej diya",
+    "total": "Kul"
+  },
+  "status": {
+    "sent": "Bheja gaya",
+    "delivered": "Maal aa gaya",
+    "pending": "Ruka hua",
+    "low": "Kam hai",
+    "runningOut": "Khatam hone wala",
+    "paid": "Paisa mila"
+  },
+  "undo": {
+    "saved": "Likh diya ✓",
+    "undo": "Undo"
+  },
+  "error": {
+    "offline": "Internet nahi hai. Jo bola wo save hai, net aate hi bhej denge.",
+    "notUnderstood": "Maaf kijiye, samajh nahi aaya. Aise boliye: '20 kilo cheeni'.",
+    "generic": "Kuch gadbad hui, phir se koshish karein",
+    "retry": "Phir se koshish karein",
+    "networkShort": "Internet nahi hai, baad mein bhej denge"
+  },
+  "common": {
+    "later": "Baad mein",
+    "yes": "Haan",
+    "no": "Nahi",
+    "close": "Band karo"
+  },
+  "channel": {
+    "whatsapp": "WhatsApp",
+    "call": "Phone call",
+    "gmail": "Email"
+  },
+  "menu": {
+    "open": "Menu kholo",
+    "close": "Menu band karo",
+    "home": "Bolo",
+    "homeHint": "Parchi se baat karein",
+    "inventory": "Inventory",
+    "inventoryHint": "Maal kitna hai",
+    "orders": "Orders",
+    "ordersHint": "Bheje gaye order"
+  },
+  "inventory": {
+    "title": "Inventory",
+    "summary": "{{count}} cheezein",
+    "lowCount": "{{count}} kam hai",
+    "colName": "Naam",
+    "colQty": "Matra",
+    "colUnit": "Unit",
+    "add": "Naya item jodo",
+    "newItem": "Naya item",
+    "editItem": "Item badlo",
+    "name": "Item ka naam",
+    "nameRequired": "Item ka naam likhiye",
+    "quantity": "Matra",
+    "unit": "Unit",
+    "less": "Kam karo",
+    "more": "Badhao",
+    "save": "Save karo",
+    "delete": "Hatao",
+    "deleteConfirm": "Haan, hatao",
+    "deleteAsk": "{{name}} hata dein?",
+    "empty": "Abhi koi item nahi. Naya item jodiye.",
+    "edit": "{{name}} badlo",
+    "units": {
+      "kg": "kg",
+      "g": "gram",
+      "L": "litre",
+      "packet": "packet",
+      "piece": "piece"
+    }
+  },
+  "orders": {
+    "title": "Orders",
+    "summary": "{{count}} order",
+    "empty": "Abhi koi order nahi.",
+    "lines": "{{count}} cheezein",
+    "open": "Order {{id}} kholo",
+    "back": "Wapas",
+    "detail": "Order {{id}}",
+    "supplier": "Supplier",
+    "date": "Tareekh",
+    "via": "{{channel}} se bheja",
+    "colItem": "Cheez",
+    "colQty": "Matra",
+    "colRate": "Rate",
+    "colAmount": "Rakam",
+    "total": "Kul",
+    "perUnit": "{{price}}/{{unit}}"
+  }
+}

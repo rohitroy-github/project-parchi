@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# native builds
+ios/
+android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# env / secrets
+.env
+.env*.local
+
+# logs & test output
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+coverage/
+
+# OS / editor
+.DS_Store
+*.swp
+.idea/

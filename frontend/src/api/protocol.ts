@@ -1,0 +1,193 @@
+/**
+ * App ↔ backend contract.
+ *
+ * Mirrors Parchi-Backend `app/schemas/protocol.py` and `app/schemas/domain.py`.
+ * If the backend changes a message or field, change it here in the same PR
+ * and update docs/SPEC.md §3.
+ */
+
+// ---------- Shared literals (domain.py) ----------
+export type PreferredChannel = 'whatsapp' | 'gmail' | 'call';
+export type OrderDraftStatus =
+  | 'AWAITING_CONFIRMATION'
+  | 'CONFIRMED'
+  | 'CANCELLED'
+  | 'EXPIRED';
+export type DispatchStatus = 'DISPATCHED' | 'MOCK_DISPATCHED' | 'FAILED';
+export type AlertSeverity = 'critical' | 'warning' | 'ok';
+
+// ---------- Orders ----------
+export interface OrderDraftLineItem {
+  sku_id: string;
+  sku_name: string;
+  qty: number;
+  unit: string;
+  unit_price_inr: number;
+  last_price_inr: number;
+  last_supplier_name: string;
+  line_total_inr: number;
+  line_savings_inr: number;
+}
+
+export interface SupplierOrderGroup {
+  supplier_id: string;
+  supplier_name: string;
+  channel: PreferredChannel;
+  contact_target: string;
+  items: OrderDraftLineItem[];
+  subtotal_inr: number;
+  delivery_eta_text: string;
+}
+
+export interface OrderDraft {
+  draft_id: string;
+  shop_id: string;
+  status: OrderDraftStatus;
+  orders: SupplierOrderGroup[];
+  total_inr: number;
+  total_savings_inr: number;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface ConfirmedOrder {
+  order_id: string;
+  draft_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  items: OrderDraftLineItem[];
+  total_inr: number;
+  savings_inr: number;
+  dispatch_channel: string;
+  dispatch_status: DispatchStatus;
+  external_ref: string;
+  created_at: string;
+}
+
+// ---------- Stock ----------
+export interface Alert {
+  sku_id: string;
+  name: string;
+  current_qty: number;
+  unit: string;
+  reorder_threshold: number;
+  avg_daily_burn: number;
+  days_left: number;
+  fill_ratio: number;
+  severity: AlertSeverity;
+  uplift_note?: string | null;
+}
+
+// ---------- ui_event payloads (as emitted by the backend tools) ----------
+/** procurement_tools.py execute_confirmed_order → emit_ui_event("ORDER_DISPATCHED") */
+export interface OrderDispatchedPayload {
+  draft_id: string;
+  shop_id: string;
+  status: 'CONFIRMED';
+  confirmation_source: string;
+  orders: ConfirmedOrder[];
+  total_inr: number;
+  total_savings_inr?: number;
+}
+
+/** clerk_tools.py update_stock → emit_ui_event("STOCK_UPDATED") */
+export interface StockUpdatedPayload {
+  updated: boolean;
+  sku_id: string;
+  name: string;
+  qty_delta: number;
+  current_qty: number;
+  unit: string;
+  days_left: number;
+  reason: string;
+}
+
+export type UiEventMessage =
+  | { type: 'ui_event'; event: 'ORDER_DRAFT_CREATED'; payload: OrderDraft }
+  | {
+      type: 'ui_event';
+      event: 'ORDER_DISPATCHED';
+      payload: OrderDispatchedPayload;
+    }
+  | { type: 'ui_event'; event: 'STOCK_UPDATED'; payload: StockUpdatedPayload }
+  | {
+      type: 'ui_event';
+      event: 'BILL_SCANNED';
+      payload: Record<string, unknown>;
+    };
+
+// ---------- WebSocket messages ----------
+export type ServerMessage =
+  | { type: 'audio_chunk'; data: string } // base64 PCM16 24 kHz mono
+  | {
+      type: 'transcript';
+      role: 'user' | 'assistant';
+      text: string;
+      is_final: boolean;
+    }
+  | { type: 'interrupted' }
+  | { type: 'turn_complete' }
+  | { type: 'metrics'; ttfa_ms: number }
+  | UiEventMessage;
+
+export type ClientMessage =
+  | { type: 'audio_chunk'; data: string } // base64 PCM16 16 kHz mono
+  | { type: 'text_input'; text: string }
+  | { type: 'video_frame'; data: string }; // base64 JPEG (not used yet)
+
+// ---------- REST responses ----------
+export interface HealthResponse {
+  status: 'ok';
+  live_model: string;
+  specialist_model: string;
+  local_dev: boolean;
+}
+
+export interface AlertsResponse {
+  shop_id: string;
+  festival_banner: string | null;
+  alerts: Alert[];
+}
+
+export interface OrderConfirmResponse {
+  draft_id: string;
+  status: OrderDraftStatus;
+  already_confirmed: boolean;
+  orders: ConfirmedOrder[];
+  total_inr: number;
+  total_savings_inr: number;
+}
+
+export interface OrderCancelResponse {
+  draft_id: string;
+  status: OrderDraftStatus;
+  message: string;
+}
+
+// ---------- Parsing ----------
+const SERVER_TYPES = new Set([
+  'audio_chunk',
+  'transcript',
+  'interrupted',
+  'turn_complete',
+  'metrics',
+  'ui_event',
+]);
+
+/** Parse one WebSocket text frame. Returns null for anything we don't understand. */
+export function parseServerMessage(raw: string): ServerMessage | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const type = (value as { type?: unknown }).type;
+  if (typeof type !== 'string' || !SERVER_TYPES.has(type)) {
+    return null;
+  }
+  return value as ServerMessage;
+}

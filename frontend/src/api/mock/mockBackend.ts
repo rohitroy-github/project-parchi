@@ -1,0 +1,428 @@
+/**
+ * In-app mock backend. Speaks exactly the contract in ../protocol.ts so the
+ * screens can be built before the real server exists. Behaviour mirrors the
+ * backend's tools: two-phase order, idempotent confirm, cancelled drafts blocked.
+ */
+import type {
+  ConfirmedOrder,
+  OrderCancelResponse,
+  OrderConfirmResponse,
+  OrderDraft,
+  ServerMessage,
+} from '../protocol';
+import {
+  createEmitter,
+  type Backend,
+  type ConnectionStatus,
+} from '../transport';
+import {
+  buildAlerts,
+  buildDemoDraft,
+  FESTIVAL_BANNER,
+  INITIAL_STOCK,
+  SHOP_ID,
+} from './fixtures';
+import {
+  buildOrderDraft,
+  orderReply,
+  understand,
+  type Intent,
+} from './understand';
+
+type Step = [delayMs: number, action: () => void];
+
+export interface MockBackendOptions {
+  /** Base pause between scripted messages. Tests pass 0-ish values. */
+  stepMs?: number;
+}
+
+const CHANNEL_SAY = {
+  whatsapp: 'WhatsApp',
+  call: 'phone',
+  gmail: 'email',
+} as const;
+
+/** "Mishra Traders ko WhatsApp par order bhej diya." (+ the saving, if any) */
+function sentReply(draft: OrderDraft): string {
+  const first = draft.orders[0];
+  const who =
+    draft.orders.length > 1
+      ? 'Dono order bhej diye.'
+      : `${first.supplier_name} ko ${
+          CHANNEL_SAY[first.channel]
+        } par order bhej diya.`;
+  return draft.total_savings_inr > 0
+    ? `${who} Is order par ₹${draft.total_savings_inr.toLocaleString(
+        'en-IN',
+      )} bache.`
+    : who;
+}
+
+export function createMockBackend(options: MockBackendOptions = {}): Backend {
+  const stepMs = options.stepMs ?? 700;
+  const messages = createEmitter<ServerMessage>();
+  const status = createEmitter<ConnectionStatus>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+
+  let stock = INITIAL_STOCK.map(row => ({ ...row }));
+  let draftCounter = 0;
+  let draft: OrderDraft | null = null;
+  const confirmed = new Map<string, ConfirmedOrder[]>();
+
+  const emit = (message: ServerMessage) => messages.emit(message);
+
+  /** Run steps one after another; each delay counts from the previous step. */
+  function schedule(steps: Step[]) {
+    let at = 0;
+    for (const [delay, action] of steps) {
+      at += delay;
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        action();
+      }, at);
+      timers.add(timer);
+    }
+  }
+
+  /** One spoken turn: user words, latency, Parchi's reply in two partial chunks. */
+  /**
+   * `echoUser`: the scripted demo plays the user's words too; typed/spoken
+   * text_input is never echoed (same as the real server), the app shows it.
+   */
+  function turn(
+    userText: string,
+    reply: string,
+    ttfaMs: number,
+    extra: Step[] = [],
+    echoUser = true,
+  ): Step[] {
+    const cut = Math.max(1, Math.floor(reply.length / 2));
+    const userSteps: Step[] = echoUser
+      ? [
+          [
+            stepMs,
+            () =>
+              emit({
+                type: 'transcript',
+                role: 'user',
+                text: userText.slice(0, 12),
+                is_final: false,
+              }),
+          ],
+          [
+            stepMs / 2,
+            () =>
+              emit({
+                type: 'transcript',
+                role: 'user',
+                text: userText,
+                is_final: true,
+              }),
+          ],
+        ]
+      : [[stepMs * 1.5, () => {}]];
+    return [
+      ...userSteps,
+      ...extra,
+      [stepMs / 2, () => emit({ type: 'metrics', ttfa_ms: ttfaMs })],
+      [
+        0,
+        () =>
+          emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: reply.slice(0, cut),
+            is_final: false,
+          }),
+      ],
+      [
+        stepMs / 2,
+        () =>
+          emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: reply,
+            is_final: true,
+          }),
+      ],
+      [0, () => emit({ type: 'turn_complete' })],
+    ];
+  }
+
+  /** With an intent: the single order the shopkeeper asked for. Without: the scripted two-supplier demo order. */
+  function stageOrderSteps(
+    userText: string,
+    echoUser = true,
+    intent?: Extract<Intent, { kind: 'order' }>,
+  ): Step[] {
+    const reply = intent
+      ? orderReply(intent)
+      : 'Pichli baar Gupta Traders se tel ₹148/L liya tha. Sharma Wholesale aaj ₹141 de raha hai, kal delivery. Cheeni Gupta ji ki sabse sasti hai. Bhej doon?';
+    return turn(
+      userText,
+      reply,
+      820,
+      [
+        [
+          stepMs / 2,
+          () => {
+            draftCounter += 1;
+            const id = `draft_mock_${draftCounter}`;
+            draft = intent ? buildOrderDraft(id, intent) : buildDemoDraft(id);
+            emit({
+              type: 'ui_event',
+              event: 'ORDER_DRAFT_CREATED',
+              payload: draft,
+            });
+          },
+        ],
+      ],
+      echoUser,
+    );
+  }
+
+  function dispatchDraft(source: 'voice' | 'tap'): OrderConfirmResponse {
+    if (!draft) {
+      throw new Error('DRAFT_NOT_FOUND');
+    }
+    const existing = confirmed.get(draft.draft_id);
+    if (existing) {
+      return {
+        draft_id: draft.draft_id,
+        status: 'CONFIRMED',
+        already_confirmed: true,
+        orders: existing,
+        total_inr: draft.total_inr,
+        total_savings_inr: draft.total_savings_inr,
+      };
+    }
+    if (draft.status !== 'AWAITING_CONFIRMATION') {
+      throw new Error(`DRAFT_${draft.status}`);
+    }
+    const current = draft;
+    current.status = 'CONFIRMED';
+    const now = new Date().toISOString();
+    const orders: ConfirmedOrder[] = current.orders.map(group => ({
+      order_id: `ord_${current.draft_id}_${group.supplier_id}`,
+      draft_id: current.draft_id,
+      supplier_id: group.supplier_id,
+      supplier_name: group.supplier_name,
+      items: group.items,
+      total_inr: group.subtotal_inr,
+      savings_inr: group.items.reduce(
+        (sum, item) => sum + item.line_savings_inr,
+        0,
+      ),
+      dispatch_channel: group.channel,
+      dispatch_status: 'MOCK_DISPATCHED',
+      external_ref: `${group.channel}_mock_${current.draft_id}`,
+      created_at: now,
+    }));
+    confirmed.set(current.draft_id, orders);
+    emit({
+      type: 'ui_event',
+      event: 'ORDER_DISPATCHED',
+      payload: {
+        draft_id: current.draft_id,
+        shop_id: SHOP_ID,
+        status: 'CONFIRMED',
+        confirmation_source: source,
+        orders,
+        total_inr: current.total_inr,
+        total_savings_inr: current.total_savings_inr,
+      },
+    });
+    schedule([
+      [stepMs / 2, () => emit({ type: 'metrics', ttfa_ms: 590 })],
+      [
+        0,
+        () =>
+          emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: sentReply(current),
+            is_final: true,
+          }),
+      ],
+      [0, () => emit({ type: 'turn_complete' })],
+    ]);
+    return {
+      draft_id: current.draft_id,
+      status: 'CONFIRMED',
+      already_confirmed: false,
+      orders,
+      total_inr: current.total_inr,
+      total_savings_inr: current.total_savings_inr,
+    };
+  }
+
+  function cancelDraft(): OrderCancelResponse {
+    if (!draft) {
+      throw new Error('DRAFT_NOT_FOUND');
+    }
+    if (draft.status === 'AWAITING_CONFIRMATION') {
+      draft.status = 'CANCELLED';
+    }
+    schedule([
+      [
+        stepMs / 2,
+        () =>
+          emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: 'Theek hai, order cancel kar diya. Kuch nahi bheja.',
+            is_final: true,
+          }),
+      ],
+      [0, () => emit({ type: 'turn_complete' })],
+    ]);
+    return {
+      draft_id: draft.draft_id,
+      status: draft.status,
+      message: 'Order draft cancelled',
+    };
+  }
+
+  function sellAtta() {
+    stock = stock.map(row =>
+      row.sku_id === 'atta_5kg'
+        ? { ...row, current_qty: row.current_qty - 2 }
+        : row,
+    );
+    const atta = stock.find(row => row.sku_id === 'atta_5kg')!;
+    emit({
+      type: 'ui_event',
+      event: 'STOCK_UPDATED',
+      payload: {
+        updated: true,
+        sku_id: atta.sku_id,
+        name: atta.name,
+        qty_delta: -2,
+        current_qty: atta.current_qty,
+        unit: atta.unit,
+        days_left: atta.current_qty / atta.avg_daily_burn,
+        reason: 'sale',
+      },
+    });
+  }
+
+  function runDemo() {
+    schedule([
+      ...turn(
+        'Atta kitna bacha hai?',
+        '5 kg ke 6 packet bache. 3 din ka stock.',
+        640,
+      ),
+      ...turn(
+        'Do packet atta bik gaya, Sharma ji ka 200 udhaar likh do.',
+        'Likh diya. Atta ab 4 packet, Sharma ji ka khata ₹650.',
+        710,
+        [[stepMs / 2, sellAtta]],
+      ),
+      // Barge-in: Parchi starts talking, the shopkeeper cuts in.
+      [
+        stepMs,
+        () =>
+          emit({
+            type: 'transcript',
+            role: 'assistant',
+            text: 'Aur cheeni 18 kilo bachi hai, tel 7 litre, chana dal',
+            is_final: false,
+          }),
+      ],
+      [stepMs, () => emit({ type: 'interrupted' })],
+      ...stageOrderSteps(
+        'Agle hafte ke liye 20 kilo cheeni, 10 litre tel… nahi, 15 litre.',
+      ),
+    ]);
+  }
+
+  return {
+    mode: 'mock',
+    runDemo,
+    transport: {
+      connect() {
+        status.emit('connecting');
+        schedule([[0, () => status.emit('open')]]);
+      },
+      close() {
+        timers.forEach(clearTimeout);
+        timers.clear();
+        status.emit('closed');
+      },
+      sendAudio() {
+        // The mock ignores audio; the real backend streams it to Gemini Live.
+      },
+      sendText(text: string) {
+        const awaiting = draft?.status === 'AWAITING_CONFIRMATION';
+        const intent = understand(text, awaiting);
+        const say = (reply: string) =>
+          schedule(turn(text, reply, 600, [], false));
+        switch (intent.kind) {
+          case 'order':
+            schedule(stageOrderSteps(text, false, intent));
+            return;
+          case 'yes':
+            schedule([[stepMs, () => dispatchDraft('voice')]]);
+            return;
+          case 'no':
+            schedule([[stepMs, () => cancelDraft()]]);
+            return;
+          case 'stock': {
+            const row = stock.find(r => r.sku_id === intent.item.stockSkuId);
+            say(
+              row
+                ? `${row.name}: ${row.current_qty} ${
+                    row.unit
+                  } bache hain, lagbhag ${Math.floor(
+                    row.current_qty / row.avg_daily_burn,
+                  )} din ka stock.`
+                : `${intent.item.say} ka stock abhi record mein nahi hai.`,
+            );
+            return;
+          }
+          case 'udhaar':
+            say(
+              `Likh diya. ${
+                intent.name
+              } ji ke khate mein ₹${intent.amount.toLocaleString(
+                'en-IN',
+              )} udhaar jod diya.`,
+            );
+            return;
+          case 'unknown':
+            say(
+              "Maaf kijiye, samajh nahi aaya. Aise boliye: '20 kilo cheeni order kar do'.",
+            );
+        }
+      },
+      onMessage: messages.on,
+      onStatus: status.on,
+    },
+    rest: {
+      health: async () => ({
+        status: 'ok',
+        live_model: 'mock',
+        specialist_model: 'mock',
+        local_dev: true,
+      }),
+      getAlerts: async () => ({
+        shop_id: SHOP_ID,
+        festival_banner: FESTIVAL_BANNER,
+        alerts: buildAlerts(stock),
+      }),
+      confirmOrder: async draftId => {
+        if (!draft || draft.draft_id !== draftId) {
+          throw new Error('DRAFT_NOT_FOUND');
+        }
+        return dispatchDraft('tap');
+      },
+      cancelOrder: async draftId => {
+        if (!draft || draft.draft_id !== draftId) {
+          throw new Error('DRAFT_NOT_FOUND');
+        }
+        return cancelDraft();
+      },
+    },
+  };
+}

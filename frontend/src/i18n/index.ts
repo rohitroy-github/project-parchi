@@ -1,0 +1,55 @@
+/**
+ * App strings in four languages (SPEC §9, DESIGN §9). Screens use `useTranslation()`
+ * and never hard-code text. `hinglish.json` holds every key; a test keeps the other
+ * three files in step with it.
+ */
+import i18n from 'i18next';
+import { initReactI18next } from 'react-i18next';
+import bn from './bn.json';
+import en from './en.json';
+import hi from './hi.json';
+import hinglish from './hinglish.json';
+import {
+  APP_LANGUAGES,
+  DEFAULT_LANGUAGE,
+  isAppLanguage,
+  type AppLanguage,
+} from './languages';
+
+export const resources = {
+  hinglish: { translation: hinglish },
+  hi: { translation: hi },
+  en: { translation: en },
+  bn: { translation: bn },
+} as const;
+
+if (!i18n.isInitialized) {
+  // Resources are bundled, so with initAsync: false this finishes synchronously.
+  i18n.use(initReactI18next).init({
+    resources,
+    lng: DEFAULT_LANGUAGE,
+    fallbackLng: DEFAULT_LANGUAGE,
+    supportedLngs: [...APP_LANGUAGES],
+    load: 'currentOnly',
+    initAsync: false,
+    interpolation: { escapeValue: false }, // React already escapes
+    react: { useSuspense: false },
+  });
+}
+
+/** Switch the whole UI; every mounted `useTranslation()` re-renders. */
+export function setLanguage(lang: AppLanguage): Promise<unknown> {
+  return i18n.changeLanguage(lang);
+}
+
+export function getLanguage(): AppLanguage {
+  return isAppLanguage(i18n.language) ? i18n.language : DEFAULT_LANGUAGE;
+}
+
+export {
+  localeFor,
+  LANGUAGE_NAMES,
+  type AppLanguage,
+  type SpeechLocale,
+} from './languages';
+export default i18n;

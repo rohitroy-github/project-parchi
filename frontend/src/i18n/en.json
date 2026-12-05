@@ -1,0 +1,197 @@
+{
+  "app": {
+    "name": "Parchi",
+    "tagline": "Drop the paper, just tell Parchi."
+  },
+  "language": {
+    "label": "Language",
+    "greeting": "Hello! I'm Parchi."
+  },
+  "field": {
+    "shopkeeperName": "Your name",
+    "shopName": "Shop name",
+    "phone": "Phone number",
+    "email": "Email",
+    "password": "Password",
+    "gst": "GST number (optional)",
+    "language": "Language",
+    "city": "City",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password"
+  },
+  "validation": {
+    "required": "Please fill this in",
+    "nameLength": "Name should be 2 to 60 letters",
+    "shopNameLength": "Shop name should be 2 to 80 letters",
+    "phone": "Enter a 10-digit mobile number",
+    "email": "Enter a valid email",
+    "password": "Password needs at least 6 characters",
+    "gst": "A GST number has 15 characters, please check",
+    "city": "City should be 2 to 60 letters"
+  },
+  "auth": {
+    "login": {
+      "title": "Log in",
+      "submit": "Log in",
+      "noAccount": "New here?",
+      "toSignUp": "Sign up"
+    },
+    "signUp": {
+      "title": "Create your account",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "toLogin": "Log in"
+    },
+    "google": "Continue with Google",
+    "completeProfile": {
+      "title": "Tell us about your shop",
+      "submit": "Continue"
+    },
+    "error": {
+      "emailInUse": "An account with this email already exists. Log in?",
+      "wrongCredentials": "Wrong email or password",
+      "network": "No internet, please try again",
+      "tooManyRequests": "Please try again in a little while",
+      "generic": "Something went wrong, please try again"
+    },
+    "logout": "Log out"
+  },
+  "tabs": {
+    "bolo": "Speak",
+    "maal": "Stock",
+    "khata": "Khata",
+    "order": "Orders"
+  },
+  "home": {
+    "greeting": "Namaste, {{name}} ji",
+    "todaySales": "Today's sales",
+    "udhaarTotal": "Credit due",
+    "mic": "Press and speak",
+    "trySaying": "Try saying",
+    "moreAlerts": "{{n}} more",
+    "orderNow": "Order now",
+    "profile": "Profile and settings"
+  },
+  "chips": {
+    "attaQuery": "How much atta is left?",
+    "udhaar": "Write 200 udhaar for Ramesh",
+    "order": "Order 10 kilo rice from Mishra Traders"
+  },
+  "voice": {
+    "listening": "Listening…",
+    "thinking": "Thinking…",
+    "stop": "Stop",
+    "noSpeech": "Didn't catch that, please say it again",
+    "micLabel": "Press to speak",
+    "permissionTitle": "Microphone permission needed",
+    "openSettings": "Open settings",
+    "typeInstead": "Type instead",
+    "replay": "Hear again",
+    "connecting": "Connecting to Parchi…",
+    "disconnected": "Could not reach Parchi. Check the internet.",
+    "send": "Send",
+    "typeHere": "Type here…",
+    "mock": "Demo mode",
+    "micUnavailable": "Speaking isn’t available on this phone yet, please type"
+  },
+  "confirm": {
+    "orderTitle": "Place this order?",
+    "yes": "Yes, send it",
+    "no": "No, don't send",
+    "replay": "Hear again",
+    "saved": "{{amount}} cheaper than last time",
+    "sent": "Order sent ✓",
+    "whatChange": "What should I change?",
+    "retry": "Make it again",
+    "sentTo": "Sent to {{supplier}} by {{channel}}",
+    "total": "Total"
+  },
+  "status": {
+    "sent": "Sent",
+    "delivered": "Delivered",
+    "pending": "Pending",
+    "low": "Low",
+    "runningOut": "Running out",
+    "paid": "Paid"
+  },
+  "undo": {
+    "saved": "Saved ✓",
+    "undo": "Undo"
+  },
+  "error": {
+    "offline": "No internet. What you said is saved and will be sent when you're back online.",
+    "notUnderstood": "Sorry, I didn't understand. Try saying: '20 kg sugar'.",
+    "generic": "Something went wrong, please try again",
+    "retry": "Try again",
+    "networkShort": "No internet, we'll send it later"
+  },
+  "common": {
+    "later": "Later",
+    "yes": "Yes",
+    "no": "No",
+    "close": "Close"
+  },
+  "channel": {
+    "whatsapp": "WhatsApp",
+    "call": "phone call",
+    "gmail": "email"
+  },
+  "menu": {
+    "open": "Open menu",
+    "close": "Close menu",
+    "home": "Speak",
+    "homeHint": "Talk to Parchi",
+    "inventory": "Inventory",
+    "inventoryHint": "What is in stock",
+    "orders": "Orders",
+    "ordersHint": "Orders you sent"
+  },
+  "inventory": {
+    "title": "Inventory",
+    "summary": "{{count}} items",
+    "lowCount": "{{count}} running low",
+    "colName": "Name",
+    "colQty": "Quantity",
+    "colUnit": "Unit",
+    "add": "Add new item",
+    "newItem": "New item",
+    "editItem": "Edit item",
+    "name": "Item name",
+    "nameRequired": "Please enter the item name",
+    "quantity": "Quantity",
+    "unit": "Unit",
+    "less": "Decrease",
+    "more": "Increase",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteConfirm": "Yes, delete",
+    "deleteAsk": "Delete {{name}}?",
+    "empty": "No items yet. Add a new item.",
+    "edit": "Edit {{name}}",
+    "units": {
+      "kg": "kg",
+      "g": "gram",
+      "L": "litre",
+      "packet": "packet",
+      "piece": "piece"
+    }
+  },
+  "orders": {
+    "title": "Orders",
+    "summary": "{{count}} orders",
+    "empty": "No orders yet.",
+    "lines": "{{count}} items",
+    "open": "Open order {{id}}",
+    "back": "Back",
+    "detail": "Order {{id}}",
+    "supplier": "Supplier",
+    "date": "Date",
+    "via": "Sent on {{channel}}",
+    "colItem": "Item",
+    "colQty": "Qty",
+    "colRate": "Rate",
+    "colAmount": "Amount",
+    "total": "Total",
+    "perUnit": "{{price}}/{{unit}}"
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "app": {
+    "name": "पर्ची",
+    "tagline": "कागज़ छोड़ो, पर्ची को बोलो।"
+  },
+  "language": {
+    "label": "भाषा",
+    "greeting": "नमस्ते! मैं पर्ची हूँ।"
+  },
+  "field": {
+    "shopkeeperName": "आपका नाम",
+    "shopName": "दुकान का नाम",
+    "phone": "फ़ोन नंबर",
+    "email": "ईमेल",
+    "password": "पासवर्ड",
+    "gst": "GST नंबर (ज़रूरी नहीं)",
+    "language": "भाषा",
+    "city": "शहर",
+    "showPassword": "पासवर्ड दिखाओ",
+    "hidePassword": "पासवर्ड छुपाओ"
+  },
+  "validation": {
+    "required": "यह भरना ज़रूरी है",
+    "nameLength": "नाम 2 से 60 अक्षर का हो",
+    "shopNameLength": "दुकान का नाम 2 से 80 अक्षर का हो",
+    "phone": "10 अंक का मोबाइल नंबर डालिए",
+    "email": "सही ईमेल डालिए",
+    "password": "पासवर्ड कम से कम 6 अक्षर का हो",
+    "gst": "GST नंबर 15 अक्षर का होता है, जाँच लें",
+    "city": "शहर का नाम 2 से 60 अक्षर का हो"
+  },
+  "auth": {
+    "login": {
+      "title": "लॉगिन करें",
+      "submit": "लॉगिन करें",
+      "noAccount": "नया खाता?",
+      "toSignUp": "साइन अप करें"
+    },
+    "signUp": {
+      "title": "नया खाता बनाएँ",
+      "submit": "खाता बनाओ",
+      "haveAccount": "पहले से खाता है?",
+      "toLogin": "लॉगिन करें"
+    },
+    "google": "Google से लॉगिन करें",
+    "completeProfile": {
+      "title": "अपनी दुकान के बारे में बताइए",
+      "submit": "आगे चलो"
+    },
+    "error": {
+      "emailInUse": "इस ईमेल से खाता पहले से है। लॉगिन करें?",
+      "wrongCredentials": "ईमेल या पासवर्ड गलत है",
+      "network": "इंटरनेट नहीं है, फिर से कोशिश करें",
+      "tooManyRequests": "थोड़ी देर बाद कोशिश करें",
+      "generic": "कुछ गड़बड़ हुई, फिर से कोशिश करें"
+    },
+    "logout": "लॉग आउट"
+  },
+  "tabs": {
+    "bolo": "बोलो",
+    "maal": "माल",
+    "khata": "खाता",
+    "order": "ऑर्डर"
+  },
+  "home": {
+    "greeting": "नमस्ते, {{name}} जी",
+    "todaySales": "आज की बिक्री",
+    "udhaarTotal": "उधार बाकी",
+    "mic": "दबाओ और बोलो",
+    "trySaying": "ऐसे बोलिए",
+    "moreAlerts": "{{n}} और",
+    "orderNow": "ऑर्डर करो",
+    "profile": "प्रोफ़ाइल और सेटिंग्स"
+  },
+  "chips": {
+    "attaQuery": "आटा कितना बचा है?",
+    "udhaar": "रमेश का 200 उधार लिखो",
+    "order": "मिश्रा ट्रेडर्स को 10 किलो चावल ऑर्डर कर दो"
+  },
+  "voice": {
+    "listening": "सुन रहा हूँ…",
+    "thinking": "समझ रहा हूँ…",
+    "stop": "बंद करो",
+    "noSpeech": "कुछ सुना नहीं, फिर से बोलिए",
+    "micLabel": "बोलने के लिए दबाइए",
+    "permissionTitle": "माइक की अनुमति चाहिए",
+    "openSettings": "सेटिंग्स खोलो",
+    "typeInstead": "लिखकर भेजो",
+    "replay": "फिर से सुनो",
+    "connecting": "पर्ची से जोड़ रहे हैं…",
+    "disconnected": "पर्ची से जुड़ नहीं पाए। इंटरनेट देखिए।",
+    "send": "भेजो",
+    "typeHere": "यहाँ लिखिए…",
+    "mock": "डेमो मोड",
+    "micUnavailable": "इस फ़ोन पर अभी बोलना बंद है, लिखकर भेजिए"
+  },
+  "confirm": {
+    "orderTitle": "ऑर्डर पक्का करें?",
+    "yes": "हाँ, भेज दो",
+    "no": "नहीं, मत भेजो",
+    "replay": "फिर से सुनो",
+    "saved": "पिछली बार से {{amount}} सस्ता",
+    "sent": "ऑर्डर भेज दिया ✓",
+    "whatChange": "क्या बदलना है?",
+    "retry": "फिर से बनाओ",
+    "sentTo": "{{supplier}} को {{channel}} से भेज दिया",
+    "total": "कुल"
+  },
+  "status": {
+    "sent": "भेजा गया",
+    "delivered": "माल आ गया",
+    "pending": "रुका हुआ",
+    "low": "कम है",
+    "runningOut": "खत्म होने वाला",
+    "paid": "पैसा मिला"
+  },
+  "undo": {
+    "saved": "लिख दिया ✓",
+    "undo": "वापस लो"
+  },
+  "error": {
+    "offline": "इंटरनेट नहीं है। जो बोला वो सेव है, नेट आते ही भेज देंगे।",
+    "notUnderstood": "माफ़ कीजिए, समझ नहीं आया। ऐसे बोलिए: '20 किलो चीनी'।",
+    "generic": "कुछ गड़बड़ हुई, फिर से कोशिश करें",
+    "retry": "फिर से कोशिश करें",
+    "networkShort": "इंटरनेट नहीं है, बाद में भेज देंगे"
+  },
+  "common": {
+    "later": "बाद में",
+    "yes": "हाँ",
+    "no": "नहीं",
+    "close": "बंद करो"
+  },
+  "channel": {
+    "whatsapp": "WhatsApp",
+    "call": "फ़ोन कॉल",
+    "gmail": "ईमेल"
+  },
+  "menu": {
+    "open": "मेन्यू खोलो",
+    "close": "मेन्यू बंद करो",
+    "home": "बोलो",
+    "homeHint": "पर्ची से बात करें",
+    "inventory": "इन्वेंटरी",
+    "inventoryHint": "माल कितना है",
+    "orders": "ऑर्डर",
+    "ordersHint": "भेजे गए ऑर्डर"
+  },
+  "inventory": {
+    "title": "इन्वेंटरी",
+    "summary": "{{count}} चीज़ें",
+    "lowCount": "{{count}} कम है",
+    "colName": "नाम",
+    "colQty": "मात्रा",
+    "colUnit": "इकाई",
+    "add": "नया आइटम जोड़ो",
+    "newItem": "नया आइटम",
+    "editItem": "आइटम बदलो",
+    "name": "आइटम का नाम",
+    "nameRequired": "आइटम का नाम लिखिए",
+    "quantity": "मात्रा",
+    "unit": "इकाई",
+    "less": "कम करो",
+    "more": "बढ़ाओ",
+    "save": "सेव करो",
+    "delete": "हटाओ",
+    "deleteConfirm": "हाँ, हटाओ",
+    "deleteAsk": "{{name}} हटा दें?",
+    "empty": "अभी कोई आइटम नहीं। नया आइटम जोड़िए।",
+    "edit": "{{name}} बदलो",
+    "units": {
+      "kg": "किलो",
+      "g": "ग्राम",
+      "L": "लीटर",
+      "packet": "पैकेट",
+      "piece": "पीस"
+    }
+  },
+  "orders": {
+    "title": "ऑर्डर",
+    "summary": "{{count}} ऑर्डर",
+    "empty": "अभी कोई ऑर्डर नहीं।",
+    "lines": "{{count}} चीज़ें",
+    "open": "ऑर्डर {{id}} खोलो",
+    "back": "वापस",
+    "detail": "ऑर्डर {{id}}",
+    "supplier": "सप्लायर",
+    "date": "तारीख",
+    "via": "{{channel}} से भेजा",
+    "colItem": "चीज़",
+    "colQty": "मात्रा",
+    "colRate": "रेट",
+    "colAmount": "रकम",
+    "total": "कुल",
+    "perUnit": "{{price}}/{{unit}}"
+  }
+}

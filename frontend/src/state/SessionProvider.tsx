@@ -1,0 +1,124 @@
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  type ReactNode,
+} from 'react';
+import { createBackend, type Backend } from '../api';
+import type {
+  OrderCancelResponse,
+  OrderConfirmResponse,
+} from '../api/protocol';
+import { createNoopAudio, type AudioIO } from '../audio/audio';
+import { config } from '../config';
+import {
+  initialSessionState,
+  sessionReducer,
+  type SessionState,
+} from './session';
+
+export interface SessionActions {
+  sendText(text: string): void;
+  startMic(): Promise<boolean>;
+  stopMic(): void;
+  confirmDraft(draftId: string): Promise<OrderConfirmResponse>;
+  cancelDraft(draftId: string): Promise<OrderCancelResponse>;
+  runDemo?: () => void;
+}
+
+interface SessionContextValue {
+  state: SessionState;
+  actions: SessionActions;
+  backend: Backend;
+  audio: AudioIO;
+}
+
+const SessionContext = createContext<SessionContextValue | null>(null);
+
+interface Props {
+  children: ReactNode;
+  /** Tests inject a backend; the app builds one from config. */
+  backend?: Backend;
+  audio?: AudioIO;
+}
+
+export function SessionProvider({
+  children,
+  backend: injectedBackend,
+  audio: injectedAudio,
+}: Props) {
+  const backend = useMemo(
+    () => injectedBackend ?? createBackend(config),
+    [injectedBackend],
+  );
+  const audio = useMemo(
+    () => injectedAudio ?? createNoopAudio(),
+    [injectedAudio],
+  );
+  const [state, dispatch] = useReducer(sessionReducer, initialSessionState);
+
+  useEffect(() => {
+    const offMessage = backend.transport.onMessage(message => {
+      if (message.type === 'audio_chunk') {
+        audio.play(message.data);
+        return;
+      }
+      if (message.type === 'interrupted') {
+        audio.flush();
+      }
+      dispatch({ type: 'server', message });
+    });
+    const offStatus = backend.transport.onStatus(status =>
+      dispatch({ type: 'status', status }),
+    );
+    backend.transport.connect();
+    return () => {
+      offMessage();
+      offStatus();
+      audio.stopMic();
+      backend.transport.close();
+    };
+  }, [backend, audio]);
+
+  const actions = useMemo<SessionActions>(
+    () => ({
+      sendText: text => {
+        dispatch({ type: 'user_text', text });
+        backend.transport.sendText(text);
+      },
+      startMic: () =>
+        audio.startMic(chunk => backend.transport.sendAudio(chunk)),
+      stopMic: () => audio.stopMic(),
+      confirmDraft: async draftId => {
+        const response = await backend.rest.confirmOrder(draftId);
+        dispatch({ type: 'order_confirmed', response });
+        return response;
+      },
+      cancelDraft: async draftId => {
+        const response = await backend.rest.cancelOrder(draftId);
+        dispatch({ type: 'draft_cancelled', draftId });
+        return response;
+      },
+      runDemo: backend.runDemo,
+    }),
+    [backend, audio],
+  );
+
+  const value = useMemo(
+    () => ({ state, actions, backend, audio }),
+    [state, actions, backend, audio],
+  );
+  return (
+    <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+  );
+}
+
+export function useSession(): SessionContextValue {
+  const value = useContext(SessionContext);
+  if (!value) {
+    throw new Error('useSession must be used inside <SessionProvider>');
+  }
+  return value;
+}
