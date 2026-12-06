@@ -28,11 +28,14 @@ type Props = {
 
 export function MainScreen({ recognizer, speaker }: Props) {
   const auth = useAuth();
-  const { state } = useSession();
+  const { state, backend } = useSession();
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const [samples] = useState(() => sampleOrders());
+  // Sample history only with the mock backend; live shows real orders only.
+  const [samples] = useState(() =>
+    backend.mode === 'mock' ? sampleOrders() : [],
+  );
   const orders = useMemo(
     () => [...ordersFromInbox(state.inbox), ...samples],
     [state.inbox, samples],

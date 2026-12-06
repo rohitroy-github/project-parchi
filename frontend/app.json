@@ -35,7 +35,18 @@
     "plugins": [
       "expo-font",
       "expo-asset",
-      "expo-speech-recognition"
+      "expo-speech-recognition",
+      [
+        "react-native-audio-api",
+        {
+          "iosBackgroundMode": false,
+          "androidForegroundService": false,
+          "androidPermissions": [
+            "android.permission.RECORD_AUDIO",
+            "android.permission.MODIFY_AUDIO_SETTINGS"
+          ]
+        }
+      ]
     ],
     "extra": {
       "eas": {

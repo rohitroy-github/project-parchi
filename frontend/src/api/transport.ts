@@ -1,6 +1,7 @@
 import type {
   AlertsResponse,
   HealthResponse,
+  InventoryResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
   ServerMessage,
@@ -27,6 +28,7 @@ export interface VoiceTransport {
 export interface RestApi {
   health(): Promise<HealthResponse>;
   getAlerts(): Promise<AlertsResponse>;
+  getInventory(): Promise<InventoryResponse>;
   confirmOrder(draftId: string): Promise<OrderConfirmResponse>;
   cancelOrder(draftId: string): Promise<OrderCancelResponse>;
 }

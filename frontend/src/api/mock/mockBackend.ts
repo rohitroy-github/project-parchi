@@ -9,6 +9,7 @@ import type {
   OrderConfirmResponse,
   OrderDraft,
   ServerMessage,
+  SkuUnit,
 } from '../protocol';
 import {
   createEmitter,
@@ -411,6 +412,27 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
         festival_banner: FESTIVAL_BANNER,
         alerts: buildAlerts(stock),
       }),
+      getInventory: async () => {
+        const items = stock.map(row => ({
+          sku_id: row.sku_id,
+          name: row.name,
+          aliases: [],
+          unit: (['kg', 'L', 'packet', 'piece'].includes(row.unit)
+            ? row.unit
+            : 'piece') as SkuUnit,
+          pack_size: 1,
+          current_qty: row.current_qty,
+          reorder_threshold: row.reorder_threshold,
+          avg_daily_burn: row.avg_daily_burn,
+          days_left:
+            row.avg_daily_burn > 0 ? row.current_qty / row.avg_daily_burn : 0,
+          last_cost_price: 0,
+          last_supplier_id: '',
+          last_supplier_name: '',
+          updated_at: new Date().toISOString(),
+        }));
+        return { shop_id: SHOP_ID, items, total_count: items.length };
+      },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {
           throw new Error('DRAFT_NOT_FOUND');

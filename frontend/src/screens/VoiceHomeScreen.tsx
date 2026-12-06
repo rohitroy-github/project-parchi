@@ -72,7 +72,10 @@ export function VoiceHomeScreen({
 }: Props) {
   const { t } = useTranslation();
   const auth = useAuth();
-  const { state, actions, backend } = useSession();
+  const { state, actions, backend, audio } = useSession();
+  // Live backend + working audio: stream the mic to Gemini and play its own voice.
+  // Otherwise (mock backend, Expo Go): phone speech-to-text → text_input, phone TTS.
+  const liveVoice = backend.mode === 'live' && audio.available;
   const recognizer = useMemo(
     () => injectedRec ?? createRecognizer(),
     [injectedRec],
@@ -81,6 +84,8 @@ export function VoiceHomeScreen({
   const profile = auth.state.status === 'ready' ? auth.state.profile : null;
 
   const [listening, setListening] = useState(false);
+  /** Live mode: the mic is open and streaming; the server decides when a turn ends. */
+  const [streaming, setStreaming] = useState(false);
   const [partial, setPartial] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
@@ -116,9 +121,37 @@ export function VoiceHomeScreen({
     return () => offs.forEach(off => off());
   }, [recognizer, actions, t]);
 
+  // A dropped connection closes the mic, so nothing streams into the void.
+  useEffect(
+    () =>
+      backend.transport.onStatus(status => {
+        if (status !== 'open') {
+          actions.stopMic();
+          setStreaming(false);
+        }
+      }),
+    [backend, actions],
+  );
+
   const onMic = async () => {
     setHint(null);
     speaker.stop(); // tapping the mic stops Parchi talking (SPEC §5.3)
+    if (liveVoice) {
+      audio.flush();
+      if (streaming) {
+        actions.stopMic();
+        setStreaming(false);
+        return;
+      }
+      if (state.status !== 'open') {
+        setHint(t('voice.disconnected'));
+        return;
+      }
+      const started = await actions.startMic();
+      setStreaming(started);
+      if (!started) setHint(t('voice.permissionTitle'));
+      return;
+    }
     if (listening) {
       recognizer.stop();
       return;
@@ -136,13 +169,15 @@ export function VoiceHomeScreen({
     if (!clean) return;
     setHint(null);
     speaker.stop();
+    audio.flush(); // a new question cuts off the old answer
     actions.sendText(clean);
   };
 
-  // ---- speak each finished reply once ----
+  // ---- speak each finished reply once (live voice plays Gemini's audio instead) ----
   const last: Bubble | undefined = state.bubbles[state.bubbles.length - 1];
   useEffect(() => {
     if (
+      !liveVoice &&
       last &&
       last.role === 'assistant' &&
       last.final &&
@@ -154,7 +189,7 @@ export function VoiceHomeScreen({
         rate: profile?.voice_rate ?? 1,
       });
     }
-  }, [last, speaker, profile]);
+  }, [last, speaker, profile, liveVoice]);
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
@@ -167,12 +202,13 @@ export function VoiceHomeScreen({
       : null;
 
   const waitingForReply = last?.role === 'user';
-  const micState: MicState = listening
+  const micOpen = listening || streaming;
+  const micState: MicState = micOpen
     ? 'listening'
     : waitingForReply
     ? 'thinking'
     : 'idle';
-  const micLabel = listening
+  const micLabel = micOpen
     ? t('voice.listening')
     : waitingForReply
     ? t('voice.thinking')

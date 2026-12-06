@@ -12,6 +12,7 @@ import type {
   OrderConfirmResponse,
 } from '../api/protocol';
 import { createNoopAudio, type AudioIO } from '../audio/audio';
+import { createLiveAudio } from '../audio/liveAudio';
 import { config } from '../config';
 import {
   initialSessionState,
@@ -53,9 +54,14 @@ export function SessionProvider({
     () => injectedBackend ?? createBackend(config),
     [injectedBackend],
   );
+  // Live backend → stream the mic and play Gemini's voice when the platform can;
+  // the mock backend has no audio to play, so it keeps the no-op version.
   const audio = useMemo(
-    () => injectedAudio ?? createNoopAudio(),
-    [injectedAudio],
+    () =>
+      injectedAudio ??
+      (backend.mode === 'live' ? createLiveAudio() : null) ??
+      createNoopAudio(),
+    [injectedAudio, backend],
   );
   const [state, dispatch] = useReducer(sessionReducer, initialSessionState);
 
@@ -113,6 +119,11 @@ export function SessionProvider({
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
   );
+}
+
+/** For providers that also work without a session (tests, mock-only screens). */
+export function useOptionalSession(): SessionContextValue | null {
+  return useContext(SessionContext);
 }
 
 export function useSession(): SessionContextValue {

@@ -65,6 +65,25 @@ export interface ConfirmedOrder {
 }
 
 // ---------- Stock ----------
+export type SkuUnit = 'kg' | 'L' | 'packet' | 'piece';
+
+/** domain.py SKU (shops/{shop_id}/inventory/{sku_id}). */
+export interface SKU {
+  sku_id: string;
+  name: string;
+  aliases: string[];
+  unit: SkuUnit;
+  pack_size: number;
+  current_qty: number;
+  reorder_threshold: number;
+  avg_daily_burn: number;
+  days_left: number;
+  last_cost_price: number;
+  last_supplier_id: string;
+  last_supplier_name: string;
+  updated_at: string;
+}
+
 export interface Alert {
   sku_id: string;
   name: string;
@@ -147,6 +166,12 @@ export interface AlertsResponse {
   shop_id: string;
   festival_banner: string | null;
   alerts: Alert[];
+}
+
+export interface InventoryResponse {
+  shop_id: string;
+  items: SKU[];
+  total_count: number;
 }
 
 export interface OrderConfirmResponse {

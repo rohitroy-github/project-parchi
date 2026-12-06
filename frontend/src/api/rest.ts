@@ -1,6 +1,7 @@
 import type {
   AlertsResponse,
   HealthResponse,
+  InventoryResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
 } from './protocol';
@@ -26,6 +27,7 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
   return {
     health: () => request<HealthResponse>(`${apiUrl}/health`),
     getAlerts: () => request<AlertsResponse>(`${base}/alerts`),
+    getInventory: () => request<InventoryResponse>(`${base}/inventory`),
     confirmOrder: draftId =>
       request<OrderConfirmResponse>(
         `${base}/orders/${encodeURIComponent(draftId)}/confirm`,

@@ -65,6 +65,21 @@ describe('sessionReducer', () => {
     expect(s.bubbles[0].text).toBe('5 kg ke 6 packet');
   });
 
+  it('keeps the streamed text when the final transcript comes back cut short', () => {
+    const s = apply(
+      initialSessionState,
+      { type: 'transcript', role: 'assistant', text: 'Sharma Wholesale ', is_final: false },
+      { type: 'transcript', role: 'assistant', text: 'se 10 litre.', is_final: false },
+      { type: 'transcript', role: 'assistant', text: ' Order confirm karein?', is_final: false },
+      { type: 'transcript', role: 'assistant', text: 'Sharma Wholesale se 10', is_final: true },
+    );
+    expect(s.bubbles).toHaveLength(1);
+    expect(s.bubbles[0]).toMatchObject({
+      text: 'Sharma Wholesale se 10 litre. Order confirm karein?',
+      final: true,
+    });
+  });
+
   it('starts a new bubble when the speaker changes', () => {
     const s = apply(
       initialSessionState,

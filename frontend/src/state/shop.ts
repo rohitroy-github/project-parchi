@@ -1,12 +1,12 @@
 /**
- * Inventory and past orders for the Maal and Orders pages (5 Dec, demo).
+ * Inventory and past orders for the Maal and Orders pages.
  *
- * The backend has no list endpoints for these yet (SPEC §11: GET /orders is
- * still requested from Rohit), so the app keeps them on the phone: inventory
- * edits are saved in AsyncStorage, past orders are sample data, and orders
- * confirmed by voice ("Haan") are added on top from the session inbox.
+ * Live backend: the Maal page shows GET /inventory and refetches after every
+ * STOCK_UPDATED / BILL_SCANNED; Orders shows what was confirmed this session
+ * (the backend has no GET /orders yet). Mock backend: inventory edits are saved
+ * in AsyncStorage and past orders are sample data.
  */
-import type { ConfirmedOrder } from '../api/protocol';
+import type { ConfirmedOrder, SKU } from '../api/protocol';
 
 export const UNITS = ['kg', 'g', 'L', 'packet', 'piece'] as const;
 export type Unit = (typeof UNITS)[number];
@@ -37,6 +37,17 @@ export function clampQty(qty: number, unit: Unit): number {
 }
 
 export const isLow = (item: InventoryItem) => item.qty <= item.lowAt;
+
+/** Backend SKUs → Maal page rows (the id stays the sku_id). */
+export function inventoryFromSkus(skus: SKU[]): InventoryItem[] {
+  return skus.map(sku => ({
+    id: sku.sku_id,
+    name: sku.name,
+    qty: sku.current_qty,
+    unit: sku.unit,
+    lowAt: sku.reorder_threshold,
+  }));
+}
 
 export const SAMPLE_INVENTORY: InventoryItem[] = [
   { id: 'rice', name: 'Chawal / Rice', qty: 120, unit: 'kg', lowAt: 50 },
