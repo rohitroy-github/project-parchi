@@ -21,7 +21,8 @@ test('lists orders with id, date, supplier, total and status', async () => {
   const row = screen.getByTestId('order-row-PO-1045');
   expect(within(row).getByText('PO-1045')).toBeTruthy();
   expect(within(row).getByText(/^4 Dec 2026/)).toBeTruthy();
-  expect(within(row).getByText('Mishra Traders · 2 cheezein')).toBeTruthy();
+  expect(within(row).getByText('Mishra Traders')).toBeTruthy();
+  expect(within(row).getByText('2 cheezein')).toBeTruthy();
   expect(within(row).getByText('₹13,800')).toBeTruthy();
   expect(within(row).getByText('Bheja gaya')).toBeTruthy();
   expect(screen.getByTestId('order-row-PO-1044')).toBeTruthy();
@@ -39,7 +40,7 @@ test('one order shows what was ordered and the total', async () => {
   const rice = screen.getByTestId('order-line-0');
   expect(within(rice).getByText('Chawal / Rice')).toBeTruthy();
   expect(within(rice).getByText('200 kg')).toBeTruthy();
-  expect(within(rice).getByText('₹58/kg')).toBeTruthy();
+  expect(within(rice).getByText(/₹58\/kg$/)).toBeTruthy();
   expect(within(rice).getByText('₹11,600')).toBeTruthy();
   const sooji = screen.getByTestId('order-line-1');
   expect(within(sooji).getByText('50 kg')).toBeTruthy();

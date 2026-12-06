@@ -64,17 +64,24 @@ export function OrdersScreen({ orders, onOpenMenu, onOpenOrder }: Props) {
               </View>
               <View style={styles.flex}>
                 <View style={styles.topRow}>
-                  <Text style={styles.id}>{order.id}</Text>
-                  <Text style={styles.total}>{total}</Text>
+                  <Text style={styles.id} numberOfLines={1}>
+                    {order.id}
+                  </Text>
+                  <Text style={styles.total} numberOfLines={1}>
+                    {total}
+                  </Text>
                 </View>
-                <Text style={styles.supplier} numberOfLines={2}>
-                  {order.supplier} · {lines}
+                <Text style={styles.supplier} numberOfLines={1}>
+                  {order.supplier}
                 </Text>
-                <Text style={styles.date}>
+                <Text style={styles.date} numberOfLines={1}>
                   {date} · {formatTime(order.date)}
                 </Text>
                 <View style={styles.pillRow}>
                   <StatusPill kind={order.status} />
+                  <Text style={styles.lines} numberOfLines={1}>
+                    {lines}
+                  </Text>
                 </View>
               </View>
               <Icon name="chevron-right" size={20} color={colors.inkMuted} />
@@ -88,13 +95,15 @@ export function OrdersScreen({ orders, onOpenMenu, onOpenOrder }: Props) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.paper },
-  flex: { flex: 1, gap: 4 },
+  flex: { flex: 1, minWidth: 0, gap: 4 },
   list: { padding: screenPadding, paddingTop: space.lg, gap: space.md },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    padding: space.lg,
+    paddingVertical: space.lg,
+    paddingLeft: space.lg,
+    paddingRight: space.md,
     backgroundColor: colors.card,
     borderRadius: radius.card,
     borderWidth: 1,
@@ -102,8 +111,8 @@ const styles = StyleSheet.create({
   },
   cardPressed: { backgroundColor: colors.paper },
   iconTile: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 14,
     backgroundColor: colors.marigold,
     alignItems: 'center',
@@ -111,10 +120,11 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   topRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: space.sm },
-  id: { fontSize: 17, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  id: { flexShrink: 1, fontSize: 17, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
   total: { fontSize: 17, fontWeight: '700', color: colors.ink, ...tabularNums },
   date: { fontSize: 13.5, color: colors.inkMuted },
-  pillRow: { flexDirection: 'row', marginTop: 4 },
+  pillRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, marginTop: 4 },
+  lines: { flexShrink: 1, fontSize: 13.5, fontWeight: '600', color: colors.inkMuted },
   supplier: { fontSize: 15, fontWeight: '600', color: colors.inkSoft },
   empty: { ...type.body, color: colors.inkMuted, textAlign: 'center', marginTop: space.xxl },
 });

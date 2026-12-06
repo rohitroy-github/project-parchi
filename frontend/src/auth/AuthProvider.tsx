@@ -17,6 +17,7 @@ import { config } from '../config';
 import { setLanguage } from '../i18n';
 import { createLocalAuthService } from './localAuthService';
 import type {
+  AppLanguage,
   AuthProvider as Provider,
   AuthResult,
   AuthService,
@@ -36,6 +37,8 @@ export interface AuthContextValue {
   signUp(values: SignUpValues): Promise<AuthResult>;
   signIn(email: string, password: string): Promise<AuthResult>;
   completeProfile(values: ProfileValues): Promise<AuthResult>;
+  /** Switch the app language now and save it to the signed-in profile. */
+  setPreferredLanguage(lang: AppLanguage): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -144,15 +147,29 @@ export function AuthProvider({ children, service: injected }: Props) {
     [service, state, goReady],
   );
 
+  const setPreferredLanguage = useCallback(
+    async (lang: AppLanguage) => {
+      void setLanguage(lang);
+      if (state.status !== 'ready') return;
+      const profile = { ...state.profile, preferred_language: lang };
+      setState({ ...state, profile });
+      // The switch already happened on screen; a failed save only means the
+      // old language comes back on the next sign-in.
+      await service.saveProfile(state.user.uid, profile).catch(() => {});
+    },
+    [service, state],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
       signUp,
       signIn: (email, password) => service.signIn(email, password),
       completeProfile,
+      setPreferredLanguage,
       signOut: () => service.signOut(),
     }),
-    [state, signUp, completeProfile, service],
+    [state, signUp, completeProfile, setPreferredLanguage, service],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

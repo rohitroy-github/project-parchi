@@ -249,6 +249,8 @@ const flush = () =>
   });
 
 async function signUp() {
+  const hinglish = screen.queryByTestId('language-hinglish'); // fresh open asks first
+  if (hinglish) await fireEvent.press(hinglish);
   await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
   await fireEvent.changeText(screen.getByTestId('signup-email'), 'r@example.com');
   await fireEvent.changeText(screen.getByTestId('signup-shopkeeper_name'), 'Ramesh Sharma');

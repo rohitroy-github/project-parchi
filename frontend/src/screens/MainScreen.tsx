@@ -9,6 +9,7 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useAuth } from '../auth/AuthProvider';
 import { MenuDrawer, type MenuPage } from '../components/MenuDrawer';
+import { getLanguage } from '../i18n';
 import { useSession } from '../state/SessionProvider';
 import { ordersFromInbox, sampleOrders } from '../state/shop';
 import { colors } from '../theme';
@@ -28,14 +29,12 @@ type Props = {
 
 export function MainScreen({ recognizer, speaker }: Props) {
   const auth = useAuth();
-  const { state, backend } = useSession();
+  const { state } = useSession();
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Sample history only with the mock backend; live shows real orders only.
-  const [samples] = useState(() =>
-    backend.mode === 'mock' ? sampleOrders() : [],
-  );
+  // Sample history fills the page; the backend has no order-list endpoint yet.
+  const [samples] = useState(sampleOrders);
   const orders = useMemo(
     () => [...ordersFromInbox(state.inbox), ...samples],
     [state.inbox, samples],
@@ -71,6 +70,8 @@ export function MainScreen({ recognizer, speaker }: Props) {
   const order =
     route.name === 'order' ? orders.find(o => o.id === route.id) : undefined;
   const shopName = auth.state.status === 'ready' ? auth.state.profile.shop_name : '';
+  const language =
+    auth.state.status === 'ready' ? auth.state.profile.preferred_language : getLanguage();
 
   return (
     <View style={styles.root}>
@@ -110,6 +111,8 @@ export function MainScreen({ recognizer, speaker }: Props) {
         open={menuOpen}
         current={page}
         shopName={shopName}
+        language={language}
+        onLanguageChange={lang => void auth.setPreferredLanguage(lang)}
         onNavigate={navigate}
         onClose={() => setMenuOpen(false)}
         onLogout={logout}
