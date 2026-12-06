@@ -1,12 +1,12 @@
 /**
  * Inventory and past orders for the Maal and Orders pages.
  *
- * Live backend: the Maal page shows GET /inventory and refetches after every
- * STOCK_UPDATED / BILL_SCANNED; Orders shows what was confirmed this session
- * (the backend has no GET /orders yet). Mock backend: inventory edits are saved
- * in AsyncStorage and past orders are sample data.
+ * Live backend: the Maal page shows GET /inventory, refetches after every
+ * STOCK_UPDATED / BILL_SCANNED, and saves edits to /inventory; Orders shows
+ * GET /orders plus anything confirmed since. Mock backend: inventory edits are
+ * saved in AsyncStorage and past orders are sample data.
  */
-import type { ConfirmedOrder, SKU } from '../api/protocol';
+import type { ConfirmedOrder, SKU, SkuUnit } from '../api/protocol';
 
 export const UNITS = ['kg', 'g', 'L', 'packet', 'piece'] as const;
 export type Unit = (typeof UNITS)[number];
@@ -47,6 +47,25 @@ export function inventoryFromSkus(skus: SKU[]): InventoryItem[] {
     unit: sku.unit,
     lowAt: sku.reorder_threshold,
   }));
+}
+
+/**
+ * A Maal page row as backend SKU fields. The backend has no grams, so grams
+ * are sent as kg (750 g → 0.75 kg).
+ */
+export function skuFields(item: Omit<InventoryItem, 'id'>): {
+  name: string;
+  unit: SkuUnit;
+  current_qty: number;
+  reorder_threshold: number;
+} {
+  const grams = item.unit === 'g';
+  return {
+    name: item.name.trim(),
+    unit: item.unit === 'g' ? 'kg' : item.unit,
+    current_qty: grams ? item.qty / 1000 : item.qty,
+    reorder_threshold: grams ? item.lowAt / 1000 : item.lowAt,
+  };
 }
 
 export const SAMPLE_INVENTORY: InventoryItem[] = [
@@ -178,6 +197,21 @@ export function sampleOrders(now: Date = new Date()): ShopOrder[] {
       lines: [{ name: 'Haldi powder', qty: 2, unit: 'kg', rate: 320 }],
     },
   ];
+}
+
+/**
+ * Order history from the backend plus orders confirmed since it loaded,
+ * once each (by order_id), newest first.
+ */
+export function mergeOrders(
+  recent: ConfirmedOrder[],
+  history: ConfirmedOrder[],
+): ConfirmedOrder[] {
+  const byId = new Map<string, ConfirmedOrder>();
+  [...history, ...recent].forEach(order => byId.set(order.order_id, order));
+  return [...byId.values()].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
 }
 
 const CHANNEL_NAMES: Record<string, string> = {

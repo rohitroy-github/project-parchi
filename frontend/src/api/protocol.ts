@@ -84,6 +84,39 @@ export interface SKU {
   updated_at: string;
 }
 
+/** POST /inventory body; the backend makes the sku_id when it's left out. */
+export interface SKUCreateRequest {
+  sku_id?: string | null;
+  name: string;
+  aliases?: string[];
+  unit?: SkuUnit;
+  pack_size?: number;
+  current_qty?: number;
+  reorder_threshold?: number;
+  avg_daily_burn?: number;
+}
+
+/** PUT /inventory/{sku_id} body: only the fields being changed. */
+export type SKUUpdateRequest = Partial<
+  Pick<
+    SKU,
+    | 'name'
+    | 'aliases'
+    | 'unit'
+    | 'pack_size'
+    | 'current_qty'
+    | 'reorder_threshold'
+    | 'avg_daily_burn'
+  >
+>;
+
+/** GET /orders: confirmed orders, newest first. */
+export interface OrdersListResponse {
+  shop_id: string;
+  orders: ConfirmedOrder[];
+  total_count: number;
+}
+
 export interface Alert {
   sku_id: string;
   name: string;

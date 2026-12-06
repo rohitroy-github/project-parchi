@@ -13,7 +13,7 @@ import {
   type Backend,
   type ConnectionStatus,
 } from '../src/api/transport';
-import type { ServerMessage, SKU } from '../src/api/protocol';
+import type { ConfirmedOrder, ServerMessage, SKU } from '../src/api/protocol';
 import { reconnectDelayMs, createWsTransport } from '../src/api/wsTransport';
 import {
   base64ToBytes,
@@ -27,7 +27,7 @@ import {
   type KeyValueStore,
 } from '../src/auth/localAuthService';
 import { setLanguage } from '../src/i18n';
-import { inventoryFromSkus } from '../src/state/shop';
+import { inventoryFromSkus, mergeOrders, skuFields } from '../src/state/shop';
 
 jest.useFakeTimers();
 
@@ -146,7 +146,7 @@ const sku = (id: string, name: string, qty: number, low: number): SKU => ({
   updated_at: '2026-12-06T00:00:00Z',
 });
 
-function fakeLiveBackend(stock: { items: SKU[] }) {
+function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
   const messages = createEmitter<ServerMessage>();
   const status = createEmitter<ConnectionStatus>();
   const sentAudio: string[] = [];
@@ -155,6 +155,16 @@ function fakeLiveBackend(stock: { items: SKU[] }) {
     shop_id: 'shop_demo_01',
     items: stock.items,
     total_count: stock.items.length,
+  }));
+  const createSku = jest.fn(async (body: { name: string }) =>
+    sku('new_sku', body.name, 0, 0),
+  );
+  const updateSku = jest.fn(async (id: string) => stock.items.find(i => i.sku_id === id)!);
+  const deleteSku = jest.fn(async () => {});
+  const listOrders = jest.fn(async () => ({
+    shop_id: 'shop_demo_01',
+    orders: stock.orders ?? [],
+    total_count: stock.orders?.length ?? 0,
   }));
   const backend: Backend = {
     mode: 'live',
@@ -179,6 +189,10 @@ function fakeLiveBackend(stock: { items: SKU[] }) {
         alerts: [],
       }),
       getInventory,
+      createSku,
+      updateSku,
+      deleteSku,
+      listOrders,
       confirmOrder: async () => {
         throw new Error('not used');
       },
@@ -192,6 +206,10 @@ function fakeLiveBackend(stock: { items: SKU[] }) {
     sentAudio,
     sentText,
     getInventory,
+    createSku,
+    updateSku,
+    deleteSku,
+    listOrders,
     server: (m: ServerMessage) => act(async () => messages.emit(m)),
   };
 }
@@ -357,6 +375,126 @@ test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATE
   await flush();
   expect(live.getInventory).toHaveBeenCalledTimes(2);
   expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent('17');
+});
+
+async function openPage(name: RegExp) {
+  await fireEvent.press(screen.getByTestId('open-menu'));
+  await fireEvent.press(screen.getByRole('button', { name }));
+  await flush();
+}
+
+test('live: Maal page saves add / change / delete to the backend', async () => {
+  const stock = { items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)] };
+  const live = fakeLiveBackend(stock);
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      speaker={{ speak: () => {}, stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+  await openPage(/Inventory/);
+
+  // change
+  await fireEvent.press(screen.getByTestId('inventory-row-mustard_oil_1l'));
+  await fireEvent.press(screen.getByTestId('item-qty-more'));
+  await fireEvent.press(screen.getByTestId('item-save'));
+  await flush();
+  expect(live.updateSku).toHaveBeenCalledWith('mustard_oil_1l', {
+    name: 'Fortune Mustard Oil 1L',
+    unit: 'L',
+    current_qty: 6,
+    reorder_threshold: 10,
+  });
+
+  // add
+  await fireEvent.press(screen.getByTestId('inventory-add'));
+  await fireEvent.changeText(screen.getByTestId('item-name'), 'Besan');
+  await fireEvent.press(screen.getByTestId('item-qty-more'));
+  await fireEvent.press(screen.getByTestId('item-save'));
+  await flush();
+  expect(live.createSku).toHaveBeenCalledWith({
+    name: 'Besan',
+    unit: 'kg',
+    current_qty: 1,
+    reorder_threshold: 0,
+  });
+
+  // delete
+  await fireEvent.press(screen.getByTestId('inventory-row-mustard_oil_1l'));
+  await fireEvent.press(screen.getByTestId('item-delete'));
+  await fireEvent.press(screen.getByTestId('item-delete-confirm'));
+  await flush();
+  expect(live.deleteSku).toHaveBeenCalledWith('mustard_oil_1l');
+
+  // Each save reloads the server's list.
+  expect(live.getInventory).toHaveBeenCalledTimes(4);
+});
+
+const confirmed = (id: string, supplier: string, at: string): ConfirmedOrder => ({
+  order_id: id,
+  draft_id: `draft_${id}`,
+  supplier_id: supplier.toLowerCase(),
+  supplier_name: supplier,
+  items: [
+    {
+      sku_id: 'cheeni_1kg',
+      sku_name: 'Sugar / Cheeni',
+      qty: 20,
+      unit: 'kg',
+      unit_price_inr: 42,
+      last_price_inr: 44,
+      last_supplier_name: supplier,
+      line_total_inr: 840,
+      line_savings_inr: 40,
+    },
+  ],
+  total_inr: 840,
+  savings_inr: 40,
+  dispatch_channel: 'whatsapp',
+  dispatch_status: 'MOCK_DISPATCHED',
+  external_ref: 'x',
+  created_at: at,
+});
+
+test('live: Orders page shows the backend order history, no samples', async () => {
+  const live = fakeLiveBackend({
+    items: [],
+    orders: [confirmed('ord_2', 'Gupta Traders', '2026-12-06T10:00:00Z')],
+  });
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      speaker={{ speak: () => {}, stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+  await openPage(/Orders/);
+  expect(live.listOrders).toHaveBeenCalled();
+  expect(screen.getByText('Gupta Traders')).toBeTruthy();
+  expect(screen.queryByText('Mishra Traders')).toBeNull(); // sample order
+});
+
+test('order history and new orders merge once each, newest first', () => {
+  const a = confirmed('a', 'A', '2026-12-01T00:00:00Z');
+  const b = confirmed('b', 'B', '2026-12-03T00:00:00Z');
+  const c = confirmed('c', 'C', '2026-12-05T00:00:00Z');
+  expect(mergeOrders([c, b], [b, a]).map(o => o.order_id)).toEqual(['c', 'b', 'a']);
+});
+
+test('grams go to the backend as kg', () => {
+  expect(skuFields({ name: ' Haldi ', qty: 750, unit: 'g', lowAt: 500 })).toEqual({
+    name: 'Haldi',
+    unit: 'kg',
+    current_qty: 0.75,
+    reorder_threshold: 0.5,
+  });
 });
 
 test('backend SKUs map onto Maal page rows', () => {

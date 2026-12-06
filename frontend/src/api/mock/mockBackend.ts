@@ -9,6 +9,7 @@ import type {
   OrderConfirmResponse,
   OrderDraft,
   ServerMessage,
+  SKU,
   SkuUnit,
 } from '../protocol';
 import {
@@ -57,6 +58,28 @@ function sentReply(draft: OrderDraft): string {
         'en-IN',
       )} bache.`
     : who;
+}
+
+/** A mock stock row as the backend's SKU. */
+function toSku(row: (typeof INITIAL_STOCK)[number]): SKU {
+  return {
+    sku_id: row.sku_id,
+    name: row.name,
+    aliases: [],
+    unit: (['kg', 'L', 'packet', 'piece'].includes(row.unit)
+      ? row.unit
+      : 'piece') as SkuUnit,
+    pack_size: 1,
+    current_qty: row.current_qty,
+    reorder_threshold: row.reorder_threshold,
+    avg_daily_burn: row.avg_daily_burn,
+    days_left:
+      row.avg_daily_burn > 0 ? row.current_qty / row.avg_daily_burn : 0,
+    last_cost_price: 0,
+    last_supplier_id: '',
+    last_supplier_name: '',
+    updated_at: new Date().toISOString(),
+  };
 }
 
 export function createMockBackend(options: MockBackendOptions = {}): Backend {
@@ -413,25 +436,35 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
         alerts: buildAlerts(stock),
       }),
       getInventory: async () => {
-        const items = stock.map(row => ({
-          sku_id: row.sku_id,
-          name: row.name,
-          aliases: [],
-          unit: (['kg', 'L', 'packet', 'piece'].includes(row.unit)
-            ? row.unit
-            : 'piece') as SkuUnit,
-          pack_size: 1,
-          current_qty: row.current_qty,
-          reorder_threshold: row.reorder_threshold,
-          avg_daily_burn: row.avg_daily_burn,
-          days_left:
-            row.avg_daily_burn > 0 ? row.current_qty / row.avg_daily_burn : 0,
-          last_cost_price: 0,
-          last_supplier_id: '',
-          last_supplier_name: '',
-          updated_at: new Date().toISOString(),
-        }));
+        const items = stock.map(toSku);
         return { shop_id: SHOP_ID, items, total_count: items.length };
+      },
+      createSku: async body => {
+        const row = {
+          sku_id: body.sku_id || `sku_${stock.length + 1}_${Date.now().toString(36)}`,
+          name: body.name,
+          current_qty: body.current_qty ?? 0,
+          unit: body.unit ?? 'packet',
+          reorder_threshold: body.reorder_threshold ?? 0,
+          avg_daily_burn: body.avg_daily_burn ?? 1,
+        };
+        stock = [...stock, row];
+        return toSku(row);
+      },
+      updateSku: async (skuId, changes) => {
+        const row = stock.find(r => r.sku_id === skuId);
+        if (!row) throw new Error('SKU_NOT_FOUND');
+        Object.assign(row, changes);
+        return toSku(row);
+      },
+      deleteSku: async skuId => {
+        stock = stock.filter(r => r.sku_id !== skuId);
+      },
+      listOrders: async () => {
+        const orders = [...confirmed.values()]
+          .flat()
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        return { shop_id: SHOP_ID, orders, total_count: orders.length };
       },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {

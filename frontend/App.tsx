@@ -58,7 +58,11 @@ function Gate({
       );
     case 'ready':
       return (
-        <SessionProvider backend={backend} audio={audio}>
+        <SessionProvider
+          backend={backend}
+          audio={audio}
+          shopId={state.profile.shop_id}
+        >
           <ShopProvider ownerId={state.user.uid}>
             <MainScreen recognizer={recognizer} speaker={speaker} />
           </ShopProvider>

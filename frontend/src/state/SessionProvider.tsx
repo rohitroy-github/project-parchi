@@ -43,16 +43,19 @@ interface Props {
   /** Tests inject a backend; the app builds one from config. */
   backend?: Backend;
   audio?: AudioIO;
+  /** The signed-in shopkeeper's shop; the demo shop when left out. */
+  shopId?: string;
 }
 
 export function SessionProvider({
   children,
   backend: injectedBackend,
   audio: injectedAudio,
+  shopId,
 }: Props) {
   const backend = useMemo(
-    () => injectedBackend ?? createBackend(config),
-    [injectedBackend],
+    () => injectedBackend ?? createBackend(config, shopId),
+    [injectedBackend, shopId],
   );
   // Live backend → stream the mic and play Gemini's voice when the platform can;
   // the mock backend has no audio to play, so it keeps the no-op version.

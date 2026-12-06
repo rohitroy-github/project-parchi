@@ -2,9 +2,9 @@
  * Inventory for the Maal page.
  *
  * Live backend: loaded from GET /inventory, and loaded again whenever the voice
- * session reports a stock change (STOCK_UPDATED / BILL_SCANNED). The backend has
- * no write endpoint for inventory yet, so edits made on this page only last
- * until the next refresh.
+ * session reports a stock change (STOCK_UPDATED / BILL_SCANNED). Add / change /
+ * delete show at once and are saved with POST / PUT / DELETE /inventory; the
+ * list is then reloaded, so a failed save puts back what the server has.
  * Mock backend (or no session): saved on the phone per account, starting from
  * the sample list; every add / change / delete is saved at once.
  */
@@ -15,6 +15,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
   type ReactNode,
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -24,6 +25,7 @@ import {
   SAMPLE_INVENTORY,
   inventoryFromSkus,
   inventoryReducer,
+  skuFields,
   type InventoryItem,
 } from './shop';
 
@@ -59,6 +61,9 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
   );
   // Don't save until the saved list has been read, or the sample list would overwrite it.
   const loaded = useRef(false);
+  // Bumped after every save to the backend, to reload the server's list.
+  const [reloads, setReloads] = useState(0);
+  const reload = () => setReloads(n => n + 1);
 
   // ---- live: the backend is the source of truth ----
   useEffect(() => {
@@ -73,7 +78,7 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
     return () => {
       alive = false;
     };
-  }, [live, stockVersion]);
+  }, [live, stockVersion, reloads]);
 
   // ---- mock: saved on the phone ----
   useEffect(() => {
@@ -103,15 +108,29 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
     storage.setItem(key, JSON.stringify(inventory)).catch(() => {});
   }, [inventory, key, storage, live]);
 
-  const value = useMemo<ShopContextValue>(
-    () => ({
+  const value = useMemo<ShopContextValue>(() => {
+    /** Run a backend write, then reload the list whether it worked or not. */
+    const save = (write: () => Promise<unknown>) => {
+      write().catch(() => {}).finally(reload);
+    };
+    return {
       inventory,
-      addItem: item => dispatch({ type: 'add', item, id: newId() }),
-      updateItem: (id, changes) => dispatch({ type: 'update', id, changes }),
-      removeItem: id => dispatch({ type: 'remove', id }),
-    }),
-    [inventory],
-  );
+      addItem: item => {
+        dispatch({ type: 'add', item, id: newId() });
+        if (live) save(() => live.rest.createSku(skuFields(item)));
+      },
+      updateItem: (id, changes) => {
+        const action = { type: 'update', id, changes } as const;
+        dispatch(action);
+        const next = inventoryReducer(inventory, action).find(i => i.id === id);
+        if (live && next) save(() => live.rest.updateSku(id, skuFields(next)));
+      },
+      removeItem: id => {
+        dispatch({ type: 'remove', id });
+        if (live) save(() => live.rest.deleteSku(id));
+      },
+    };
+  }, [inventory, live]);
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
 }
 

@@ -11,7 +11,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { MenuDrawer, type MenuPage } from '../components/MenuDrawer';
 import { getLanguage } from '../i18n';
 import { useSession } from '../state/SessionProvider';
-import { ordersFromInbox, sampleOrders } from '../state/shop';
+import type { ConfirmedOrder } from '../api/protocol';
+import { mergeOrders, ordersFromInbox, sampleOrders } from '../state/shop';
 import { colors } from '../theme';
 import type { Recognizer } from '../voice/recognizer';
 import type { Speaker } from '../voice/speaker';
@@ -29,15 +30,34 @@ type Props = {
 
 export function MainScreen({ recognizer, speaker }: Props) {
   const auth = useAuth();
-  const { state } = useSession();
+  const { state, backend } = useSession();
+  const live = backend.mode === 'live';
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Sample history fills the page; the backend has no order-list endpoint yet.
+  // Live: order history from GET /orders, reloaded after each new order.
+  // Mock: orders placed in this session, then sample history.
+  const [history, setHistory] = useState<ConfirmedOrder[]>([]);
   const [samples] = useState(sampleOrders);
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    backend.rest
+      .listOrders()
+      .then(response => {
+        if (alive) setHistory(response.orders);
+      })
+      .catch(() => {}); // offline: keep what's on screen
+    return () => {
+      alive = false;
+    };
+  }, [live, backend, state.inbox.length]);
   const orders = useMemo(
-    () => [...ordersFromInbox(state.inbox), ...samples],
-    [state.inbox, samples],
+    () =>
+      live
+        ? ordersFromInbox(mergeOrders(state.inbox, history), 1001)
+        : [...ordersFromInbox(state.inbox), ...samples],
+    [live, state.inbox, history, samples],
   );
 
   useEffect(() => {

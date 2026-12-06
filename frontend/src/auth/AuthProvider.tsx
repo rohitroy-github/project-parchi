@@ -16,6 +16,7 @@ import React, {
 import { config } from '../config';
 import { setLanguage } from '../i18n';
 import { createLocalAuthService } from './localAuthService';
+import { createRemoteAuthService } from './remoteAuthService';
 import type {
   AppLanguage,
   AuthProvider as Provider,
@@ -74,8 +75,13 @@ interface Props {
 }
 
 export function AuthProvider({ children, service: injected }: Props) {
+  // A backend URL → accounts on the backend; none → demo accounts on the phone.
   const service = useMemo(
-    () => injected ?? createLocalAuthService(),
+    () =>
+      injected ??
+      (config.USE_MOCK
+        ? createLocalAuthService()
+        : createRemoteAuthService(config.API_URL)),
     [injected],
   );
   const [state, setState] = useState<AuthState>({ status: 'loading' });
@@ -110,6 +116,13 @@ export function AuthProvider({ children, service: injected }: Props) {
     async (values: SignUpValues): Promise<AuthResult> => {
       signingUp.current = true;
       try {
+        if (service.signUpWithProfile) {
+          const created = await service.signUpWithProfile(values);
+          if (!created.ok) return created;
+          generation.current++;
+          goReady(created.user, created.profile);
+          return { ok: true, user: created.user };
+        }
         const result = await service.signUp(values.email, values.password);
         if (!result.ok) return result;
         generation.current++;

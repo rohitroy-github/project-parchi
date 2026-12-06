@@ -4,12 +4,15 @@ import type {
   InventoryResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
+  OrdersListResponse,
+  SKU,
 } from './protocol';
 import type { RestApi } from './transport';
 
 /** Real REST client for the Parchi backend. */
 export function createRestApi(apiUrl: string, shopId: string): RestApi {
   const base = `${apiUrl}/api/v1/shops/${encodeURIComponent(shopId)}`;
+  const sku = (skuId: string) => `${base}/inventory/${encodeURIComponent(skuId)}`;
 
   async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, {
@@ -28,6 +31,20 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
     health: () => request<HealthResponse>(`${apiUrl}/health`),
     getAlerts: () => request<AlertsResponse>(`${base}/alerts`),
     getInventory: () => request<InventoryResponse>(`${base}/inventory`),
+    createSku: body =>
+      request<SKU>(`${base}/inventory`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    updateSku: (skuId, changes) =>
+      request<SKU>(sku(skuId), {
+        method: 'PUT',
+        body: JSON.stringify(changes),
+      }),
+    deleteSku: async skuId => {
+      await request<unknown>(sku(skuId), { method: 'DELETE' });
+    },
+    listOrders: () => request<OrdersListResponse>(`${base}/orders`),
     confirmOrder: draftId =>
       request<OrderConfirmResponse>(
         `${base}/orders/${encodeURIComponent(draftId)}/confirm`,

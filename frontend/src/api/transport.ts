@@ -4,7 +4,11 @@ import type {
   InventoryResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
+  OrdersListResponse,
   ServerMessage,
+  SKU,
+  SKUCreateRequest,
+  SKUUpdateRequest,
 } from './protocol';
 
 export type ConnectionStatus =
@@ -29,6 +33,10 @@ export interface RestApi {
   health(): Promise<HealthResponse>;
   getAlerts(): Promise<AlertsResponse>;
   getInventory(): Promise<InventoryResponse>;
+  createSku(sku: SKUCreateRequest): Promise<SKU>;
+  updateSku(skuId: string, changes: SKUUpdateRequest): Promise<SKU>;
+  deleteSku(skuId: string): Promise<void>;
+  listOrders(): Promise<OrdersListResponse>;
   confirmOrder(draftId: string): Promise<OrderConfirmResponse>;
   cancelOrder(draftId: string): Promise<OrderCancelResponse>;
 }
