@@ -2,6 +2,8 @@
  * The demo screen (SPEC §5.2 + §5.3 + §5.4, folded into one for 6 Dec):
  * greeting → big mic → live transcript → Parchi's reply shown and spoken →
  * ConfirmCard when the backend stages an order → Haan sends it.
+ * The camera button reads a photo of a handwritten list (NoteCard); its buttons
+ * ask the agent to add the list to stock or order it at the best price.
  *
  * Speech-to-text needs the development build; in Expo Go the typing row is the
  * way in, and the rest of the flow is identical.
@@ -44,7 +46,19 @@ import {
   touch,
   type,
 } from '../theme';
+import {
+  pickNotePhoto,
+  type PhotoPicker,
+  type PhotoSource,
+} from '../camera/notePhoto';
 import { ConfirmCard } from '../components/ConfirmCard';
+import {
+  isStockable,
+  NoteCard,
+  noteList,
+  type NoteState,
+} from '../components/NoteCard';
+import { PhotoSourceSheet } from '../components/PhotoSourceSheet';
 import { Icon } from '../components/Icon';
 import { MicButton, type MicState } from '../components/MicButton';
 import { SuggestionChip } from '../components/SuggestionChip';
@@ -59,6 +73,8 @@ type Props = {
   /** Tests inject fakes; the app uses the phone's recognizer and voice. */
   recognizer?: Recognizer;
   speaker?: Speaker;
+  /** Tests inject a fake; the app uses the camera / gallery. */
+  pickPhoto?: PhotoPicker;
   /** Shows ☰ left of the shop icon; opens the menu (Inventory, Orders). */
   onOpenMenu?: () => void;
 };
@@ -68,6 +84,7 @@ const CHIP_KEYS = ['chips.order', 'chips.attaQuery', 'chips.udhaar'] as const;
 export function VoiceHomeScreen({
   recognizer: injectedRec,
   speaker: injectedSpk,
+  pickPhoto = pickNotePhoto,
   onOpenMenu,
 }: Props) {
   const { t } = useTranslation();
@@ -93,6 +110,8 @@ export function VoiceHomeScreen({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // The sent card shows for the latest dispatched order until closed.
   const [closedDraftId, setClosedDraftId] = useState<string | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const [note, setNote] = useState<NoteState | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const spoken = useRef(new Set<number>());
 
@@ -173,6 +192,44 @@ export function VoiceHomeScreen({
     actions.sendText(clean);
   };
 
+  // ---- photo of a handwritten list → what it says → add to stock / order ----
+  const readNote = async (source: PhotoSource) => {
+    setPhotoSheet(false);
+    setHint(null);
+    const photo = await pickPhoto(source);
+    if (photo === 'denied') {
+      setHint(t('note.permission'));
+      return;
+    }
+    if (!photo) return;
+    setNote({ status: 'reading', uri: photo.uri });
+    try {
+      const result = await backend.rest.readNote(photo);
+      setNote({
+        status: 'ready',
+        uri: photo.uri,
+        noteId: result.note_id,
+        items: result.items,
+      });
+    } catch {
+      setNote({ status: 'error', uri: photo.uri });
+    }
+  };
+  // Add to stock: only what the shop stocks, with the note id so the agent's
+  // add_note_to_stock tool applies it once. Order: everything, so the agent can
+  // say which items no trader has.
+  const restockNote = () => {
+    if (note?.status !== 'ready') return;
+    const list = noteList(note.items.filter(isStockable));
+    send(t('note.restockAsk', { id: note.noteId, list }));
+    setNote(null);
+  };
+  const orderNote = () => {
+    if (note?.status !== 'ready') return;
+    send(t('note.orderAsk', { list: noteList(note.items) }));
+    setNote(null);
+  };
+
   // ---- speak each finished reply once (live voice plays Gemini's audio instead) ----
   const last: Bubble | undefined = state.bubbles[state.bubbles.length - 1];
   useEffect(() => {
@@ -193,7 +250,7 @@ export function VoiceHomeScreen({
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
-  }, [state.bubbles.length, partial, state.draft]);
+  }, [state.bubbles.length, partial, state.draft, note]);
 
   // Tap or voice "haan" both end in lastDispatchedDraftId, so both show the card.
   const sentDraftId =
@@ -391,6 +448,19 @@ export function VoiceHomeScreen({
           </View>
         ) : null}
         {waitingForReply && !partial ? <TypingBubble /> : null}
+        {note ? (
+          <Animated.View
+            entering={FadeInDown.duration(300)}
+            style={styles.cardSlot}
+          >
+            <NoteCard
+              note={note}
+              onRestock={restockNote}
+              onOrder={orderNote}
+              onClose={() => setNote(null)}
+            />
+          </Animated.View>
+        ) : null}
         {draft ? (
           <Animated.View
             entering={FadeInDown.duration(300)}
@@ -432,6 +502,15 @@ export function VoiceHomeScreen({
           size={draft ? touch.micFloating : touch.micHome}
         />
         <View style={styles.composer}>
+          <Pressable
+            onPress={() => setPhotoSheet(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('note.camera')}
+            style={[styles.send, styles.sendIdle]}
+            testID="note-camera"
+          >
+            <Icon name="camera" size={21} color={colors.ink} />
+          </Pressable>
           <TextInput
             value={typed}
             onChangeText={setTyped}
@@ -471,6 +550,11 @@ export function VoiceHomeScreen({
           </Pressable>
         </View>
       </View>
+      <PhotoSourceSheet
+        visible={photoSheet}
+        onPick={source => void readNote(source)}
+        onClose={() => setPhotoSheet(false)}
+      />
     </SafeAreaView>
   );
 }

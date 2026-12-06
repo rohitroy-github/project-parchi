@@ -188,6 +188,7 @@ function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
         festival_banner: null,
         alerts: [],
       }),
+      readNote: jest.fn(),
       getInventory,
       createSku,
       updateSku,

@@ -37,6 +37,14 @@
       "expo-asset",
       "expo-speech-recognition",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to read photos of your handwritten lists.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos of your handwritten lists.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "react-native-audio-api",
         {
           "iosBackgroundMode": false,

@@ -192,6 +192,28 @@ test('an expired token signs out; being offline keeps the saved session', async 
   expect(storage.data.size).toBe(0);
 });
 
+test('a session for an account the backend no longer has signs out', async () => {
+  const storage = memoryStore();
+  await createRemoteAuthService(API, {
+    storage,
+    fetch: fakeFetch({
+      'POST /api/v1/auth/login': { status: 200, body: session },
+    }).fetch,
+  }).signIn('r@example.com', 'secret12');
+
+  const gone = createRemoteAuthService(API, {
+    storage,
+    fetch: fakeFetch({
+      'GET /api/v1/auth/me': {
+        status: 404,
+        body: { detail: 'User profile not found' },
+      },
+    }).fetch,
+  });
+  expect(await firstUser(gone)).toBeNull();
+  expect(storage.data.size).toBe(0);
+});
+
 test('saving the profile PUTs the editable fields with the token', async () => {
   const storage = memoryStore();
   const { fetch, calls } = fakeFetch({

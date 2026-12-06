@@ -2,6 +2,7 @@ import type {
   AlertsResponse,
   HealthResponse,
   InventoryResponse,
+  NoteReadResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
   OrdersListResponse,
@@ -45,6 +46,11 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
       await request<unknown>(sku(skuId), { method: 'DELETE' });
     },
     listOrders: () => request<OrdersListResponse>(`${base}/orders`),
+    readNote: ({ base64, mimeType }) =>
+      request<NoteReadResponse>(`${base}/notes/read`, {
+        method: 'POST',
+        body: JSON.stringify({ image_b64: `data:${mimeType};base64,${base64}` }),
+      }),
     confirmOrder: draftId =>
       request<OrderConfirmResponse>(
         `${base}/orders/${encodeURIComponent(draftId)}/confirm`,

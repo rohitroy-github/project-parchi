@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     # Gemini Models (never hardcode in agent files)
     LIVE_MODEL_ID: str = Field(default="gemini-4-live")
     SPECIALIST_MODEL_ID: str = Field(default="gemini-4-hydrogen")
+    # Reading a handwritten list: each model gets NOTE_READ_TIMEOUT_S, then the
+    # lighter fallback is tried, so a busy model never leaves the app spinning.
+    NOTE_FALLBACK_MODEL_ID: str = Field(default="gemini-3.5-flash-lite")
+    NOTE_READ_TIMEOUT_S: float = Field(default=12.0, gt=0)
 
     # Data Stores & Messaging
     FIRESTORE_DATABASE: str = Field(default="(default)")

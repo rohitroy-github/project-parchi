@@ -146,8 +146,12 @@ export function createRemoteAuthService(
           });
           return userOf(fresh.user);
         } catch (error) {
-          // Token no longer valid → signed out. Offline → keep the saved session.
-          if (error instanceof AuthRequestError && error.status === 401) {
+          // Token no longer valid (401) or account gone (404) → signed out.
+          // Offline or a server hiccup → keep the saved session.
+          if (
+            error instanceof AuthRequestError &&
+            (error.status === 401 || error.status === 404)
+          ) {
             await storage.removeItem(SESSION_KEY).catch(() => {});
             return null;
           }

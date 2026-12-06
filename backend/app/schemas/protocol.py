@@ -200,6 +200,28 @@ class BillScanResponse(BaseModel):
     unmatched_items: list[str] = Field(default_factory=list)
 
 
+class NoteItem(BaseModel):
+    """One handwritten line, matched to a shop SKU when possible."""
+
+    item: str
+    qty: float
+    unit: str = ""
+    sku_id: str | None = None
+    sku_name: str | None = None
+    current_qty: float | None = None
+    sku_unit: str | None = None
+    # The written amount in the SKU's own unit (10 kg atta → 2 packets of 5 kg), when known.
+    sku_qty: float | None = None
+
+
+class NoteReadResponse(BaseModel):
+    """Response from POST /api/v1/shops/{shop_id}/notes/read (nothing is changed)."""
+
+    note_id: str
+    items: list[NoteItem] = Field(default_factory=list)
+    unmatched_items: list[str] = Field(default_factory=list)
+
+
 # --- Pub/Sub Envelope & Domain Event Models ---
 
 

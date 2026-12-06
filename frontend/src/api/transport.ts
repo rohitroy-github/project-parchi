@@ -2,6 +2,7 @@ import type {
   AlertsResponse,
   HealthResponse,
   InventoryResponse,
+  NoteReadResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
   OrdersListResponse,
@@ -37,6 +38,11 @@ export interface RestApi {
   updateSku(skuId: string, changes: SKUUpdateRequest): Promise<SKU>;
   deleteSku(skuId: string): Promise<void>;
   listOrders(): Promise<OrdersListResponse>;
+  /** Read a photo of a handwritten list; nothing in the shop changes. */
+  readNote(photo: {
+    base64: string;
+    mimeType: string;
+  }): Promise<NoteReadResponse>;
   confirmOrder(draftId: string): Promise<OrderConfirmResponse>;
   cancelOrder(draftId: string): Promise<OrderCancelResponse>;
 }

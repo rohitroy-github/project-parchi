@@ -14,6 +14,7 @@
     "expo-crypto": "~58.0.9",
     "expo-dev-client": "~58.0.22",
     "expo-font": "~58.0.12",
+    "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.4",
     "expo-speech": "~58.0.4",
     "expo-speech-recognition": "^58.1.2",

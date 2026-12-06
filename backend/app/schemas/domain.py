@@ -159,6 +159,24 @@ class ParsedBillSchema(BaseModel):
     total_inr: float | None = Field(default=None, ge=0)
 
 
+class ParsedNoteLineItem(BaseModel):
+    """One line of a handwritten kirana list (e.g. "10 kg atta") read by Gemini."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    item: str
+    qty: float = Field(default=0.0, ge=0)  # 0 when no number is written
+    unit: str = ""
+
+
+class ParsedNoteSchema(BaseModel):
+    """Structured response schema passed to Gemini for handwritten list reading."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[ParsedNoteLineItem] = Field(default_factory=list)
+
+
 class SupplierQuote(BaseModel):
     """Supplier price quote stored under shops/{shop_id}/supplier_quotes/{quote_id}."""
 

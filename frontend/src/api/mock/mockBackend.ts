@@ -466,6 +466,37 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
           .sort((a, b) => b.created_at.localeCompare(a.created_at));
         return { shop_id: SHOP_ID, orders, total_count: orders.length };
       },
+      // No OCR offline: every photo "says" the same short list.
+      readNote: async () => {
+        await new Promise(resolve => setTimeout(resolve, stepMs));
+        const line = (
+          item: string,
+          qty: number,
+          skuId: string | null,
+          skuQty: number | null,
+        ) => {
+          const row = stock.find(r => r.sku_id === skuId);
+          return {
+            item,
+            qty,
+            unit: 'kg',
+            sku_id: row?.sku_id ?? null,
+            sku_name: row?.name ?? null,
+            current_qty: row?.current_qty ?? null,
+            sku_unit: row?.unit ?? null,
+            sku_qty: row ? skuQty : null,
+          };
+        };
+        return {
+          note_id: 'note_demo1',
+          items: [
+            line('atta', 10, 'atta_5kg', 2), // 2 packets of 5 kg
+            line('cheeni', 5, 'cheeni_1kg', 5),
+            line('maida', 100, null, null),
+          ],
+          unmatched_items: ['maida'],
+        };
+      },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {
           throw new Error('DRAFT_NOT_FOUND');

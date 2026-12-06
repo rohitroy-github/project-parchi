@@ -11,6 +11,7 @@
  * the app falls back to phone speech-to-text + text-to-speech.
  * Web uses liveAudio.web.ts instead (Metro picks it by extension).
  */
+import { TurboModuleRegistry } from 'react-native';
 import type { AudioIO } from './audio';
 import {
   MIC_SAMPLE_RATE,
@@ -26,8 +27,11 @@ type Queue = ReturnType<Ctx['createBufferQueueSource']>;
 type Recorder = InstanceType<AudioApi['AudioRecorder']>;
 
 function loadAudioApi(): AudioApi | null {
+  // Check before require: the package installs its native bindings on import
+  // and throws without them (Expo Go), and Metro shows a lazy require that
+  // throws on the red error screen even inside try/catch.
+  if (!TurboModuleRegistry.get('AudioAPIModule')) return null;
   try {
-    // Throws in Expo Go: the package installs its native bindings on import.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const api = require('react-native-audio-api') as AudioApi;
     return typeof api.AudioContext === 'function' ? api : null;

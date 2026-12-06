@@ -400,6 +400,50 @@ class FirestoreClient:
         )
         return SKU.model_validate(updated_data)
 
+    # --- Handwritten notes (parchi photos) ---
+
+    async def save_note(self, shop_id: str, note_id: str, data: dict[str, Any]) -> None:
+        """Store a read handwritten list so it can be added to stock once, later."""
+        record = {**data, "note_id": note_id, "stocked": False}
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                self._memory.collection(shop_id, "notes")[note_id] = record
+            return
+        await self._shop_ref(shop_id).collection("notes").document(note_id).set(record)
+
+    async def claim_note_for_stock(self, shop_id: str, note_id: str) -> dict[str, Any] | None:
+        """Atomically mark a note as added to stock.
+
+        Returns the note the first time; None if it was already added (so a repeated
+        tool call never adds the same list twice). Raises DocumentNotFoundError if unknown.
+        """
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                notes = self._memory.collection(shop_id, "notes")
+                if note_id not in notes:
+                    raise DocumentNotFoundError(f"Note '{note_id}' not found in shop '{shop_id}'")
+                if notes[note_id].get("stocked"):
+                    return None
+                notes[note_id] = {**notes[note_id], "stocked": True}
+                return dict(notes[note_id])
+
+        db = self._get_db()
+        doc_ref = self._shop_ref(shop_id).collection("notes").document(note_id)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> dict[str, Any] | None:
+            snap = await doc_ref.get(transaction=txn)
+            if not snap.exists:
+                raise DocumentNotFoundError(f"Note '{note_id}' not found in shop '{shop_id}'")
+            data = snap.to_dict()
+            if data.get("stocked"):
+                return None
+            txn.update(doc_ref, {"stocked": True})
+            return {**data, "stocked": True}
+
+        return await _txn(transaction)
+
     # --- Khata Operations ---
 
     async def upsert_customer(self, shop_id: str, customer: KhataCustomer) -> KhataCustomer:

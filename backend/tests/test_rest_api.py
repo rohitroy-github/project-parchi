@@ -21,7 +21,13 @@ from google.adk.agents.run_config import RunConfig, StreamingMode
 from app.api.pubsub_routes import set_sheets_client
 from app.config import Settings, get_settings
 from app.main import create_app
-from app.schemas.domain import ParsedBillLineItem, ParsedBillSchema, utc_now
+from app.schemas.domain import (
+    ParsedBillLineItem,
+    ParsedBillSchema,
+    ParsedNoteLineItem,
+    ParsedNoteSchema,
+    utc_now,
+)
 from app.services.bigquery_client import BigQueryClient
 from app.services.comms_adapter import CommsAdapter
 from app.services.firestore_client import FirestoreClient
@@ -668,3 +674,143 @@ def test_ws_voice_bidi_streaming_and_ui_events(
     assert len(captured_run_configs) == 1
     assert captured_run_configs[0].streaming_mode == StreamingMode.BIDI
     assert get_session_queue(session_id) is None
+
+
+def test_note_read_lists_items_and_changes_nothing(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """POST notes/read returns the handwritten lines matched to SKUs, without touching stock."""
+    portal = api_ctx.client.portal
+    assert portal is not None
+    raw_bytes = b"fake-handwritten-note-jpeg-bytes"
+
+    async def _fake_reader(image_bytes: bytes, mime_type: str = "image/jpeg") -> ParsedNoteSchema:
+        assert image_bytes == raw_bytes
+        return ParsedNoteSchema(
+            items=[
+                ParsedNoteLineItem(item="atta", qty=10, unit="kg"),
+                ParsedNoteLineItem(item="chini", qty=5, unit="kg"),
+                ParsedNoteLineItem(item="maida", qty=100, unit="kg"),
+                ParsedNoteLineItem(item="  ", qty=1, unit=""),  # blank lines are dropped
+            ]
+        )
+
+    monkeypatch.setattr(clerk_tools, "read_note_with_gemini", _fake_reader)
+    atta_before = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert atta_before is not None
+
+    for kwargs in (
+        {"json": {"image_b64": "data:image/jpeg;base64," + base64.b64encode(raw_bytes).decode()}},
+        {"files": {"file": ("note.jpg", raw_bytes, "image/jpeg")}},
+    ):
+        resp = api_ctx.client.post(f"/api/v1/shops/{demo_shop_id}/notes/read", **kwargs)
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["note_id"].startswith("note_")
+        assert [i["item"] for i in body["items"]] == ["atta", "chini", "maida"]
+        atta, chini, maida = body["items"]
+        assert atta["sku_id"] == "atta_5kg" and atta["qty"] == 10 and atta["unit"] == "kg"
+        assert atta["sku_qty"] == 2  # 10 kg = 2 packets of 5 kg
+        assert atta["current_qty"] == atta_before.current_qty
+        assert chini["sku_id"] == "cheeni_1kg" and chini["sku_qty"] == 5
+        assert maida["sku_id"] is None and maida["sku_qty"] is None
+        assert body["unmatched_items"] == ["maida"]
+
+    atta_after = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert atta_after is not None and atta_after.current_qty == atta_before.current_qty
+
+    bad = api_ctx.client.post(f"/api/v1/shops/{demo_shop_id}/notes/read", json={"image_b64": "%%%"})
+    assert bad.status_code == 400
+
+
+def test_note_qty_converts_to_sku_units() -> None:
+    """Written amounts become the SKU's unit via pack size; unknown units stay None."""
+    from app.schemas.domain import SKU
+    from app.tools.clerk_tools import _note_qty_in_sku_units
+
+    def sku(unit: str, pack: float) -> SKU:
+        return SKU(sku_id="x", name="x", unit=unit, pack_size=pack, current_qty=0)
+
+    assert _note_qty_in_sku_units(10, "kg", sku("packet", 5)) == 2
+    assert _note_qty_in_sku_units(3, "kg", sku("packet", 0.5)) == 6
+    assert _note_qty_in_sku_units(7, "kg", sku("packet", 5)) == 2  # rounded up to whole packets
+    assert _note_qty_in_sku_units(500, "g", sku("kg", 1)) == 0.5
+    assert _note_qty_in_sku_units(2, "packet", sku("kg", 1)) == 2
+    assert _note_qty_in_sku_units(2, "litre", sku("L", 1)) == 2
+    assert _note_qty_in_sku_units(1, "dozen", sku("piece", 1)) == 12
+    assert _note_qty_in_sku_units(12, "", sku("packet", 1)) == 12
+    assert _note_qty_in_sku_units(2, "bori", sku("packet", 5)) is None
+    assert _note_qty_in_sku_units(2, "litre", sku("kg", 1)) is None
+    assert _note_qty_in_sku_units(0, "kg", sku("kg", 1)) is None
+
+
+def test_add_note_to_stock_applies_once(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A read note adds its converted quantities once; a repeated call adds nothing."""
+    portal = api_ctx.client.portal
+    assert portal is not None
+
+    async def _fake_reader(image_bytes: bytes, mime_type: str = "image/jpeg") -> ParsedNoteSchema:
+        return ParsedNoteSchema(
+            items=[
+                ParsedNoteLineItem(item="atta", qty=10, unit="kg"),
+                ParsedNoteLineItem(item="maida", qty=100, unit="kg"),
+            ]
+        )
+
+    monkeypatch.setattr(clerk_tools, "read_note_with_gemini", _fake_reader)
+    resp = api_ctx.client.post(
+        f"/api/v1/shops/{demo_shop_id}/notes/read",
+        json={"image_b64": base64.b64encode(b"note").decode()},
+    )
+    note_id = resp.json()["note_id"]
+    before = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert before is not None
+
+    first = portal.call(clerk_tools.add_note_to_stock, demo_shop_id, note_id)
+    assert first["added"] is True
+    assert [(i["sku_id"], i["qty_delta"]) for i in first["items"]] == [("atta_5kg", 2)]
+    assert first["skipped"] == ["maida"]
+
+    again = portal.call(clerk_tools.add_note_to_stock, demo_shop_id, note_id)
+    assert again["added"] is False and again["already_added"] is True
+
+    after = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert after is not None and after.current_qty == before.current_qty + 2
+
+    unknown = portal.call(clerk_tools.add_note_to_stock, demo_shop_id, "note_nope")
+    assert unknown["added"] is False
+
+
+def test_note_reader_falls_back_when_a_model_hangs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model that hangs is abandoned after the time limit and the fallback answers."""
+    calls: list[str] = []
+
+    async def _fake_once(client: Any, model: str, image_bytes: bytes, mime_type: str) -> ParsedNoteSchema:
+        calls.append(model)
+        if model == "slow-model":
+            await asyncio.sleep(5)
+        return ParsedNoteSchema(items=[ParsedNoteLineItem(item="atta", qty=1, unit="kg")])
+
+    settings = Settings(
+        LOCAL_DEV=True,
+        GOOGLE_GENAI_USE_VERTEXAI=False,
+        GOOGLE_API_KEY="test",
+        SPECIALIST_MODEL_ID="slow-model",
+        NOTE_FALLBACK_MODEL_ID="fast-model",
+    )
+    monkeypatch.setattr(clerk_tools, "get_settings", lambda: settings)
+    monkeypatch.setattr(clerk_tools, "_read_note_once", _fake_once)
+
+    parsed = asyncio.run(clerk_tools.read_note_with_gemini(b"x", timeout_s=0.05))
+    assert calls == ["slow-model", "fast-model"]
+    assert parsed.items[0].item == "atta"
+
+    settings.NOTE_FALLBACK_MODEL_ID = "slow-model"
+    with pytest.raises(clerk_tools.NoteReaderUnavailable):
+        asyncio.run(clerk_tools.read_note_with_gemini(b"x", timeout_s=0.05))

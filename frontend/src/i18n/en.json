@@ -193,5 +193,22 @@
     "colAmount": "Amount",
     "total": "Total",
     "perUnit": "{{price}}/{{unit}}"
+  },
+  "note": {
+    "camera": "Photo of a list",
+    "sourceTitle": "Show a handwritten list",
+    "takePhoto": "Take a photo",
+    "fromGallery": "Choose from gallery",
+    "reading": "Reading the list…",
+    "title": "The list says",
+    "inStock": "In stock: {{qty}}",
+    "notInStock": "Not in stock",
+    "restock": "Add to stock",
+    "order": "Order at best price",
+    "restockAsk": "Add list {{id}} to stock: {{list}}",
+    "orderAsk": "Order these items from my list from the cheapest trader: {{list}}",
+    "empty": "No items found in this photo. Please take a clearer one.",
+    "error": "Couldn't read the photo. Please try again.",
+    "permission": "Camera permission needed"
   }
 }

@@ -1,4 +1,4 @@
-"""REST API endpoints for health, alerts, inventory, order confirmation, and bill scanning."""
+"""REST API endpoints for health, alerts, inventory, order confirmation, bill scanning and notes."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from app.schemas.protocol import (
     BillScanResponse,
     HealthResponse,
     InventoryResponse,
+    NoteReadResponse,
     OrderCancelResponse,
     OrderConfirmRequest,
     OrderConfirmResponse,
@@ -27,7 +28,11 @@ from app.schemas.protocol import (
 )
 from app.telemetry import traced_span
 from app.tools import get_services
-from app.tools.clerk_tools import scan_supplier_bill
+from app.tools.clerk_tools import (
+    NoteReaderUnavailable,
+    read_handwritten_note,
+    scan_supplier_bill,
+)
 from app.tools.forecast_tools import get_stockout_risks
 from app.tools.procurement_tools import cancel_order_draft, execute_confirmed_order
 
@@ -322,3 +327,25 @@ async def scan_bill(shop_id: str, request: Request) -> BillScanResponse:
             },
         )
         return BillScanResponse.model_validate(result)
+
+
+@router.post("/api/v1/shops/{shop_id}/notes/read", response_model=NoteReadResponse)
+async def read_note(shop_id: str, request: Request) -> NoteReadResponse:
+    """Read a photo of a handwritten list (multipart or JSON base64) and match it to stock.
+
+    Nothing is changed: the app shows the list and the shopkeeper picks what to do next.
+    """
+    with traced_span("rest.read_note", attributes={"shop_id": shop_id}):
+        image_b64 = await _extract_bill_image_b64(request)
+        try:
+            result = await read_handwritten_note(shop_id=shop_id, image_b64=image_b64)
+        except ValueError as exc:
+            logger.warning(
+                "Note read rejected due to invalid input",
+                extra={"shop_id": shop_id, "error": str(exc)},
+            )
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except NoteReaderUnavailable as exc:
+            logger.warning("Note read failed: Gemini busy", extra={"shop_id": shop_id})
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return NoteReadResponse.model_validate(result)

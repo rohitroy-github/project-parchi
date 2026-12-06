@@ -14,6 +14,7 @@ import { useSession } from '../state/SessionProvider';
 import type { ConfirmedOrder } from '../api/protocol';
 import { mergeOrders, ordersFromInbox, sampleOrders } from '../state/shop';
 import { colors } from '../theme';
+import type { PhotoPicker } from '../camera/notePhoto';
 import type { Recognizer } from '../voice/recognizer';
 import type { Speaker } from '../voice/speaker';
 import { InventoryScreen } from './inventory/InventoryScreen';
@@ -26,9 +27,10 @@ type Route = { name: MenuPage } | { name: 'order'; id: string };
 type Props = {
   recognizer?: Recognizer;
   speaker?: Speaker;
+  pickPhoto?: PhotoPicker;
 };
 
-export function MainScreen({ recognizer, speaker }: Props) {
+export function MainScreen({ recognizer, speaker, pickPhoto }: Props) {
   const auth = useAuth();
   const { state, backend } = useSession();
   const live = backend.mode === 'live';
@@ -103,6 +105,7 @@ export function MainScreen({ recognizer, speaker }: Props) {
         <VoiceHomeScreen
           recognizer={recognizer}
           speaker={speaker}
+          pickPhoto={pickPhoto}
           onOpenMenu={openMenu}
         />
       </View>
