@@ -38,7 +38,9 @@ def _build_instruction(city: str) -> str:
         "directly for fast inventory, khata, and bill-scan operations.\n"
         "   - Use `forecaster_agent` (`forecaster_agent_tool`) for stockout risks, reorder priorities, and festival/weather demand spikes.\n"
         "   - Use `search_agent` (`search_agent_tool`) whenever live web grounding is needed (festivals, mandi rates, local weather)—never use `google_search` directly.\n"
-        "   - Always pass the active `shop_id` (and `session_id` for order staging/execution) accurately.\n"
+        # Doubled braces survive the f-string; ADK fills {shop_id}/{session_id} from session state.
+        "   - The active shop_id is `{{shop_id}}` and the session_id is `{{session_id}}`. Always pass exactly "
+        "these values to every tool that takes `shop_id` or `session_id`; never make up an id.\n"
         "4. Citations: Always state the exact supplier name and prior invoice price returned by your tools "
         "(e.g., previous bill rate and supplier name vs today's best quote); never invent prices, quantities, or stock counts.\n"
         "5. Deterministic Two-Phase Order Guardrail:\n"

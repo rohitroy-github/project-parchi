@@ -71,6 +71,13 @@ async def stage_best_price_order(
     supplier quotes against the most recent prior invoice price, groups line items by supplier,
     persists an ``AWAITING_CONFIRMATION`` draft in Firestore, and emits ``ORDER_DRAFT_CREATED``.
     Never dispatches external orders.
+
+    Args:
+        shop_id: The active shop id.
+        session_id: The active voice session id.
+        items: One object per item, e.g. ``[{"item_query": "sarson tel", "qty": 15},
+            {"item_query": "cheeni", "qty": 20}]``. ``item_query`` is the item as the
+            shopkeeper said it (or pass ``sku_id``); ``qty`` is in the item's own unit.
     """
     services = get_services()
     firestore = services.firestore
@@ -82,12 +89,17 @@ async def stage_best_price_order(
     grouped: dict[str, dict[str, Any]] = {}
 
     for raw_item in items:
+        # `items` is schema-less for the model, so accept the key spellings it tends to use.
         raw_sku_id = str(raw_item.get("sku_id") or "").strip()
-        raw_query = str(raw_item.get("item_query") or "").strip()
+        raw_query = str(
+            raw_item.get("item_query") or raw_item.get("item") or raw_item.get("name") or ""
+        ).strip()
         label = raw_query or raw_sku_id or "<empty>"
 
         try:
-            qty = float(raw_item.get("qty", 0))
+            qty = float(
+                raw_item.get("qty") or raw_item.get("quantity") or raw_item.get("amount") or 0
+            )
         except (TypeError, ValueError):
             unmatched_items.append(label)
             continue
@@ -150,7 +162,7 @@ async def stage_best_price_order(
     if not grouped:
         logger.warning(
             "Unable to stage order draft; no matched items with quotes",
-            extra={"shop_id": shop_id, "unmatched_items": unmatched_items},
+            extra={"shop_id": shop_id, "unmatched_items": unmatched_items, "items": items},
         )
         return {
             "draft_id": None,
