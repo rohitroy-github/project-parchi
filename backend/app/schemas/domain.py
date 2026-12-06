@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -13,6 +14,50 @@ PreferredChannel = Literal["whatsapp", "gmail", "call"]
 OrderDraftStatus = Literal["AWAITING_CONFIRMATION", "CONFIRMED", "CANCELLED", "EXPIRED"]
 DispatchStatus = Literal["DISPATCHED", "MOCK_DISPATCHED", "FAILED"]
 AlertSeverity = Literal["critical", "warning", "ok"]
+AppLanguage = Literal["hinglish", "hi", "en", "bn"]
+AuthProvider = Literal["password", "google"]
+VoiceRate = Literal[0.8, 1.0, 1.2]
+
+_GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
+_INDIAN_MOBILE_RE = re.compile(r"^[6-9]\d{9}$")
+_PHONE_CHARS_RE = re.compile(r"^[\d\s()+-]*$")
+_EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+def normalize_indian_phone(raw: str) -> str:
+    """Normalize '+91 98765 43210' or '09876543210' into a 10-digit Indian mobile."""
+    if not _PHONE_CHARS_RE.match(raw):
+        raise ValueError("validation.phone")
+    if "+" in raw and not raw.strip().startswith("+91"):
+        raise ValueError("validation.phone")
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if not _INDIAN_MOBILE_RE.match(digits):
+        raise ValueError("validation.phone")
+    return digits
+
+
+def normalize_gstin(raw: str | None) -> str | None:
+    """Normalize optional GSTIN; empty string becomes None."""
+    if raw is None:
+        return None
+    cleaned = re.sub(r"\s+", "", raw).upper()
+    if not cleaned:
+        return None
+    if not _GSTIN_RE.match(cleaned):
+        raise ValueError("validation.gst")
+    return cleaned
+
+
+def normalize_email(raw: str) -> str:
+    """Trim and lowercase email, validating basic format."""
+    cleaned = raw.strip().lower()
+    if not cleaned or not _EMAIL_RE.match(cleaned):
+        raise ValueError("validation.email")
+    return cleaned
 
 
 def utc_now() -> datetime:
@@ -235,3 +280,65 @@ class BurnRateRow(BaseModel):
     avg_7d_burn: float = Field(default=0.0, ge=0)
     avg_30d_burn: float = Field(default=0.0, ge=0)
     acceleration_ratio: float = Field(default=1.0, ge=0)
+
+
+class AuthUser(BaseModel):
+    """Frontend-compatible authenticated user object (SPEC §11.1)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    uid: str
+    email: str | None = None
+    displayName: str | None = None
+    provider: AuthProvider = "password"
+
+
+class ShopProfile(BaseModel):
+    """Shopkeeper profile stored under users/{uid} (mirrors frontend ShopProfile)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shopkeeper_name: str
+    shop_name: str
+    phone: str
+    email: str
+    gst_no: str | None = None
+    preferred_language: AppLanguage = "hinglish"
+    voice_rate: VoiceRate = 1.0
+    city: str
+    shop_id: str
+    auth_provider: AuthProvider = "password"
+    onboarded: bool = True
+    created_at: str = Field(default_factory=lambda: utc_now().isoformat())
+
+
+class AuthAccountRecord(BaseModel):
+    """Internal credential record stored under auth_accounts/{email_key}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    uid: str
+    email: str
+    password_salt: str
+    password_hash: str
+    shop_id: str
+    display_name: str | None = None
+    provider: AuthProvider = "password"
+    created_at: str = Field(default_factory=lambda: utc_now().isoformat())
+
+
+class ShopMetadata(BaseModel):
+    """Shop tenant metadata stored at shops/{shop_id}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shop_id: str
+    owner_uid: str
+    shopkeeper_name: str
+    shop_name: str
+    phone: str
+    email: str
+    gst_no: str | None = None
+    city: str
+    preferred_language: AppLanguage = "hinglish"
+    created_at: str = Field(default_factory=lambda: utc_now().isoformat())

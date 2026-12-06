@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     LOCAL_DEV: bool = Field(default=False)
     DEFAULT_SHOP_CITY: str = Field(default="Kolkata")
     LOG_LEVEL: str = Field(default="INFO")
+    AUTH_SECRET_KEY: str = Field(default="parchi-dev-auth-secret-change-in-prod")
+    AUTH_TOKEN_TTL_SECONDS: int = Field(default=604800)
 
     # Optional External Comms Credentials (used when MOCK_EXTERNAL_COMMS=False)
     WHATSAPP_PHONE_NUMBER_ID: str | None = Field(default=None)
