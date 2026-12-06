@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # GCP & Vertex AI
     GCP_PROJECT_ID: str = Field(default="parchi-kirana-dev")
     GCP_REGION: str = Field(default="asia-south1")
+    VERTEX_SPECIALIST_LOCATION: str = Field(default="global")
     GOOGLE_GENAI_USE_VERTEXAI: bool = Field(default=True)
     GOOGLE_API_KEY: str | None = Field(default=None)
 
@@ -143,5 +144,28 @@ def sync_genai_environment(settings: Settings | None = None) -> None:
     if cfg.GOOGLE_GENAI_USE_VERTEXAI:
         os.environ.setdefault("GOOGLE_CLOUD_PROJECT", cfg.GCP_PROJECT_ID)
         os.environ.setdefault("GOOGLE_CLOUD_LOCATION", cfg.GCP_REGION)
-    if cfg.GOOGLE_API_KEY:
+        if os.environ.get("GOOGLE_API_KEY") in ("", "UNSET"):
+            os.environ.pop("GOOGLE_API_KEY", None)
+    elif cfg.GOOGLE_API_KEY and cfg.GOOGLE_API_KEY != "UNSET":
         os.environ.setdefault("GOOGLE_API_KEY", cfg.GOOGLE_API_KEY)
+
+
+def configure_specialist_model_location(agent: Any, settings: Settings | None = None) -> None:
+    """Bind ADK's cached Gemini client for specialist agents to VERTEX_SPECIALIST_LOCATION."""
+    cfg = settings or get_settings()
+    if not cfg.GOOGLE_GENAI_USE_VERTEXAI:
+        return
+    if cfg.VERTEX_SPECIALIST_LOCATION == cfg.GCP_REGION:
+        return
+    try:
+        from google.adk.models.google_llm import Gemini
+
+        model_name = getattr(agent, "model", None)
+        cache = getattr(agent, "_model_cache", None)
+        if isinstance(model_name, str) and model_name and isinstance(cache, dict):
+            cache[f"model:{model_name}"] = Gemini(
+                model=model_name,
+                client_kwargs={"location": cfg.VERTEX_SPECIALIST_LOCATION},
+            )
+    except Exception:  # pragma: no cover - defensive fallback
+        return None

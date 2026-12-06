@@ -23,7 +23,7 @@ from app.schemas.domain import (
     ParsedBillSchema,
     SKU,
 )
-from app.tools import emit_ui_event, get_services
+from app.tools import emit_ui_event, get_services, resolve_shop_id
 
 logger = get_logger(__name__)
 
@@ -70,8 +70,13 @@ def _decode_base64_image(image_b64: str) -> tuple[bytes, str]:
     return image_bytes, mime_type
 
 
-async def get_stock_status(shop_id: str, item_query: str) -> dict[str, Any]:
+async def get_stock_status(
+    shop_id: str,
+    item_query: str,
+    tool_context: ToolContext | None = None,
+) -> dict[str, Any]:
     """Look up current stock, days left, and alert severity for a Hinglish/English item."""
+    shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
     sku, match_score = await services.firestore.resolve_sku(shop_id, item_query)
     if sku is None:
@@ -119,6 +124,7 @@ async def update_stock(
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
     """Atomically adjust inventory quantity (negative for sales, positive for restock)."""
+    shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
     sku, _ = await services.firestore.resolve_sku(shop_id, item_query)
     if sku is None:
@@ -183,13 +189,13 @@ async def record_khata_entry(
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
     """Record a customer credit ('credit') or repayment ('payment') in the khata ledger."""
-    del tool_context  # Reserved for consistent ADK tool signature.
     normalized_type = entry_type.strip().lower()
     if normalized_type not in ("credit", "payment"):
         raise ValueError(f"Invalid entry_type '{entry_type}'; must be 'credit' or 'payment'")
     if amount_inr <= 0:
         raise ValueError("amount_inr must be greater than 0")
 
+    shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
     customer, _ = await services.firestore.resolve_customer(shop_id, customer_name)
     if customer is None:
@@ -260,7 +266,7 @@ async def extract_bill_with_gemini(
         client = genai.Client(
             vertexai=True,
             project=settings.GCP_PROJECT_ID,
-            location=settings.GCP_REGION,
+            location=settings.VERTEX_SPECIALIST_LOCATION,
         )
     else:
         client = genai.Client(api_key=settings.GOOGLE_API_KEY)
@@ -301,6 +307,7 @@ async def scan_supplier_bill(
 ) -> dict[str, Any]:
     """Upload a supplier bill image, run structured Gemini OCR, and restock matched SKUs."""
     image_bytes, mime_type = _decode_base64_image(image_b64)
+    shop_id = resolve_shop_id(shop_id, tool_context)
     invoice_id = f"inv_{uuid.uuid4().hex[:12]}"
     services = get_services()
 

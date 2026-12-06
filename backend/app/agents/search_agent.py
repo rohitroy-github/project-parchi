@@ -6,7 +6,7 @@ from google.adk.agents import LlmAgent
 from google.adk.tools.agent_tool import AgentTool
 from google.adk.tools.google_search_tool import google_search
 
-from app.config import Settings, get_logger, get_settings
+from app.config import Settings, configure_specialist_model_location, get_logger, get_settings
 
 logger = get_logger(__name__)
 
@@ -39,6 +39,7 @@ def build_search_agent(settings: Settings | None = None) -> LlmAgent:
         instruction=_build_instruction(cfg.DEFAULT_SHOP_CITY),
         tools=[google_search],
     )
+    configure_specialist_model_location(agent, cfg)
     logger.info(
         "Initialized search_agent",
         extra={

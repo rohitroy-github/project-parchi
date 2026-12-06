@@ -5,7 +5,7 @@ from __future__ import annotations
 from google.adk.agents import LlmAgent
 from google.adk.tools.agent_tool import AgentTool
 
-from app.config import Settings, get_logger, get_settings
+from app.config import Settings, configure_specialist_model_location, get_logger, get_settings
 from app.tools.procurement_tools import (
     cancel_order_draft,
     execute_confirmed_order,
@@ -55,6 +55,7 @@ def build_procurement_agent(settings: Settings | None = None) -> LlmAgent:
             cancel_order_draft,
         ],
     )
+    configure_specialist_model_location(agent, cfg)
     logger.info(
         "Initialized procurement_agent",
         extra={

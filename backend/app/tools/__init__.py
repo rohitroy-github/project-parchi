@@ -38,6 +38,20 @@ def unregister_session_queue(session_id: str) -> None:
     _SESSION_QUEUES.pop(session_id, None)
 
 
+def resolve_shop_id(
+    shop_id: str,
+    tool_context: Any | None = None,
+) -> str:
+    """Prefer authenticated session shop_id from ADK ToolContext.state when available."""
+    if tool_context is not None:
+        state = getattr(tool_context, "state", None)
+        if state is not None and hasattr(state, "get"):
+            ctx_shop = state.get("shop_id")
+            if isinstance(ctx_shop, str) and ctx_shop.strip():
+                return ctx_shop.strip()
+    return shop_id
+
+
 def resolve_session_id(
     session_id: str | None = None,
     tool_context: Any | None = None,

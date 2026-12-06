@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from google.adk.tools import ToolContext
+
 from app.config import get_logger
 from app.schemas.domain import Alert, AlertSeverity, BurnRateRow, SKU
 from app.telemetry import traced_span
-from app.tools import get_services
+from app.tools import get_services, resolve_shop_id
 
 logger = get_logger(__name__)
 
@@ -91,8 +93,13 @@ def _alert_sort_key(alert: dict[str, Any]) -> tuple[int, float, str]:
     )
 
 
-async def get_stockout_risks(shop_id: str, horizon_days: int = 5) -> dict:
+async def get_stockout_risks(
+    shop_id: str,
+    horizon_days: int = 5,
+    tool_context: ToolContext | None = None,
+) -> dict:
     """Analyze inventory against BigQuery 7d/30d burn rates to flag stockout risks."""
+    shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
     with traced_span(
         "tool.get_stockout_risks",

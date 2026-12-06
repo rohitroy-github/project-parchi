@@ -27,7 +27,7 @@ class GmailClient:
 
     def _load_credentials(self) -> Any | None:
         raw = self.settings.GMAIL_CREDENTIALS_JSON
-        if not raw:
+        if not raw or raw.strip() in ("", "{}", "UNSET"):
             return None
         try:
             from google.oauth2.credentials import Credentials as UserCredentials
