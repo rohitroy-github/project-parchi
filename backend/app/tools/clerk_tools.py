@@ -9,7 +9,7 @@ import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from google import genai
@@ -139,7 +139,12 @@ async def update_stock(
     reason: str,
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
-    """Atomically adjust inventory quantity (negative for sales, positive for restock)."""
+    """Atomically adjust inventory quantity (negative for sales, positive for restock).
+
+    Not for items of a photographed list (parchi): use `add_note_to_stock` for those.
+    A restock that repeats an item of a parchi added in the last few minutes is
+    refused with already_added=True, so the same list never goes in twice.
+    """
     shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
     sku, _ = await services.firestore.resolve_sku(shop_id, item_query)
@@ -150,6 +155,26 @@ async def update_stock(
             "item_query": item_query,
             "message": f"No matching item found for '{item_query}'.",
         }
+
+    if qty_delta > 0:
+        note_id = await _recent_note_with(shop_id, sku.sku_id, qty_delta)
+        if note_id is not None:
+            logger.warning(
+                "Refused restock that repeats a parchi already added",
+                extra={"shop_id": shop_id, "sku_id": sku.sku_id, "qty_delta": qty_delta, "note_id": note_id},
+            )
+            return {
+                "updated": False,
+                "already_added": True,
+                "sku_id": sku.sku_id,
+                "name": sku.name,
+                "note_id": note_id,
+                "message": (
+                    f"NOT added: {sku.name} already came in from parchi {note_id} a few minutes ago, "
+                    "so stock was left unchanged. Tell the shopkeeper nothing was added; if more "
+                    "really arrived, they can change it on the Stock screen."
+                ),
+            }
 
     updated_sku = await services.firestore.update_stock_atomic(
         shop_id=shop_id,
@@ -194,6 +219,47 @@ async def update_stock(
         },
     )
     return result
+
+
+# A positive update_stock matching an item of a parchi stocked this recently is
+# treated as the same list being added twice (the agent sometimes re-adds items).
+NOTE_REPEAT_WINDOW = timedelta(minutes=15)
+
+
+def _note_signature(note: dict[str, Any]) -> frozenset[tuple[str, float]]:
+    """What a note adds to stock: (sku_id, qty in the SKU's unit) for each stocked line."""
+    return frozenset(
+        (str(item["sku_id"]), round(float(item["sku_qty"]), 6))
+        for item in note.get("items", [])
+        if item.get("sku_id") and item.get("sku_qty")
+    )
+
+
+async def _recent_same_note(shop_id: str, note: dict[str, Any]) -> str | None:
+    """note_id of a different parchi with the same items stocked recently (a re-scan)."""
+    signature = _note_signature(note)
+    if not signature:
+        return None
+    since = datetime.now(timezone.utc) - NOTE_REPEAT_WINDOW
+    for other in await get_services().firestore.list_notes_stocked_since(shop_id, since):
+        if other.get("note_id") != note.get("note_id") and _note_signature(other) == signature:
+            return str(other.get("note_id"))
+    return None
+
+
+async def _recent_note_with(shop_id: str, sku_id: str, qty: float) -> str | None:
+    """note_id of a recently stocked parchi that added `qty` of `sku_id`, if any."""
+    since = datetime.now(timezone.utc) - NOTE_REPEAT_WINDOW
+    notes = await get_services().firestore.list_notes_stocked_since(shop_id, since)
+    for note in notes:
+        for item in note.get("items", []):
+            if item.get("sku_id") != sku_id:
+                continue
+            # The agent may pass the list's own number (10 kg) or the converted one (2 packets).
+            amounts = (item.get("sku_qty"), item.get("qty"))
+            if any(a is not None and abs(float(a) - qty) < 1e-6 for a in amounts):
+                return str(note.get("note_id"))
+    return None
 
 
 async def record_khata_entry(
@@ -501,10 +567,29 @@ async def add_note_to_stock(
     Call this ONCE when the shopkeeper asks to add a parchi (note_id like "note_ab12cd")
     to stock. Quantities are already converted to each item's unit (10 kg atta → 2
     packets). Calling again for the same note_id adds nothing and returns
-    already_added=True. Items the shop doesn't stock are returned in `skipped`.
+    already_added=True; so does a re-scan of a list added in the last few minutes.
+    Items the shop doesn't stock are returned in `skipped`.
     """
     shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
+    saved = await services.firestore.get_note(shop_id, note_id)
+    if saved is not None and not saved.get("stocked"):
+        duplicate_of = await _recent_same_note(shop_id, saved)
+        if duplicate_of is not None:
+            logger.warning(
+                "Refused a re-scanned parchi already added",
+                extra={"shop_id": shop_id, "note_id": note_id, "duplicate_of": duplicate_of},
+            )
+            return {
+                "added": False,
+                "already_added": True,
+                "note_id": note_id,
+                "duplicate_of": duplicate_of,
+                "message": (
+                    f"NOT added: the same list (parchi {duplicate_of}) was added to stock a few "
+                    "minutes ago, so stock was left unchanged."
+                ),
+            }
     try:
         note = await services.firestore.claim_note_for_stock(shop_id, note_id)
     except LookupError:

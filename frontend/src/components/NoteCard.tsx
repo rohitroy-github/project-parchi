@@ -2,7 +2,8 @@
  * NoteCard — what a photographed handwritten list (parchi) says, matched to the
  * shop's stock, with the two things to do next: add it to stock, or order it at
  * the best price. Same card look as ConfirmCard. Nothing changes until a button
- * is tapped, and then the voice agent does the work and replies.
+ * is tapped. "Add to stock" calls the backend directly (each list goes in once)
+ * and the card then shows what was added; "Order" asks the voice agent.
  */
 import React from 'react';
 import {
@@ -14,7 +15,7 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type { NoteItem } from '../api/protocol';
+import type { NoteItem, NoteStockResponse } from '../api/protocol';
 import { formatQty } from '../format';
 import { colors, radius, space, tabularNums } from '../theme';
 import { BigButton } from './BigButton';
@@ -22,7 +23,17 @@ import { Icon } from './Icon';
 
 export type NoteState =
   | { status: 'reading'; uri: string }
-  | { status: 'ready'; uri: string; noteId: string; items: NoteItem[] }
+  | {
+      status: 'ready';
+      uri: string;
+      noteId: string;
+      items: NoteItem[];
+      /** Adding to stock is in progress. */
+      adding?: boolean;
+      /** The last "Add to stock" failed; the buttons stay so it can be retried. */
+      addFailed?: boolean;
+    }
+  | { status: 'stocked'; uri: string; result: NoteStockResponse }
   | { status: 'error'; uri: string };
 
 type Props = {
@@ -62,11 +73,16 @@ export function noteList(items: NoteItem[]): string {
 export function NoteCard({ note, onRestock, onOrder, onClose }: Props) {
   const { t } = useTranslation();
   const items = note.status === 'ready' ? note.items : [];
+  const adding = note.status === 'ready' && note.adding === true;
   const summary =
     note.status === 'reading'
       ? t('note.reading')
       : note.status === 'error'
       ? t('note.error')
+      : note.status === 'stocked'
+      ? note.result.already_added
+        ? t('note.alreadyAdded')
+        : t('note.stocked')
       : items.length === 0
       ? t('note.empty')
       : t('orders.lines', { count: items.length });
@@ -155,6 +171,45 @@ export function NoteCard({ note, onRestock, onOrder, onClose }: Props) {
         );
       })}
 
+      {note.status === 'stocked' ? (
+        <>
+          {note.result.items.map(item => (
+            <View
+              key={item.sku_id}
+              style={styles.itemRow}
+              testID={`note-added-${item.sku_id}`}
+            >
+              <View style={[styles.qty, styles.qtyAdded]}>
+                <Text style={styles.qtyText} numberOfLines={1}>
+                  +{formatQty(item.qty_delta, item.unit)}
+                </Text>
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.itemName} numberOfLines={2}>
+                  {item.name}
+                </Text>
+                <Text style={styles.stock} numberOfLines={1}>
+                  {t('note.nowInStock', {
+                    qty: formatQty(item.current_qty, item.unit),
+                  })}
+                </Text>
+              </View>
+            </View>
+          ))}
+          {note.result.skipped.length > 0 ? (
+            <Text style={styles.skipped} testID="note-skipped">
+              {t('note.skipped', { list: note.result.skipped.join(', ') })}
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+
+      {note.status === 'ready' && note.addFailed ? (
+        <Text style={styles.failed} accessibilityLiveRegion="polite">
+          {t('note.addFailed')}
+        </Text>
+      ) : null}
+
       {items.length > 0 ? (
         <View style={styles.actions}>
           {items.some(isStockable) ? (
@@ -162,6 +217,7 @@ export function NoteCard({ note, onRestock, onOrder, onClose }: Props) {
               label={t('note.restock')}
               icon="plus"
               onPress={onRestock}
+              loading={adding}
               testID="note-restock"
             />
           ) : null}
@@ -170,6 +226,7 @@ export function NoteCard({ note, onRestock, onOrder, onClose }: Props) {
             icon="local-shipping"
             variant="outline"
             onPress={onOrder}
+            disabled={adding}
             testID="note-order"
           />
         </View>
@@ -262,5 +319,8 @@ const styles = StyleSheet.create({
   },
   stock: { marginTop: 1, fontSize: 13, color: colors.inkMuted },
   stockMissing: { color: colors.marigoldDeep, fontWeight: '600' },
+  qtyAdded: { borderColor: colors.success },
+  skipped: { fontSize: 13.5, color: colors.inkSoft },
+  failed: { fontSize: 13.5, fontWeight: '600', color: colors.danger },
   actions: { gap: space.sm, marginTop: space.xs },
 });

@@ -411,6 +411,15 @@ class FirestoreClient:
             return
         await self._shop_ref(shop_id).collection("notes").document(note_id).set(record)
 
+    async def get_note(self, shop_id: str, note_id: str) -> dict[str, Any] | None:
+        """A saved handwritten list, or None if there is no such note."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                note = self._memory.collection(shop_id, "notes").get(note_id)
+                return dict(note) if note is not None else None
+        snap = await self._shop_ref(shop_id).collection("notes").document(note_id).get()
+        return snap.to_dict() if snap.exists else None
+
     async def claim_note_for_stock(self, shop_id: str, note_id: str) -> dict[str, Any] | None:
         """Atomically mark a note as added to stock.
 
@@ -424,7 +433,11 @@ class FirestoreClient:
                     raise DocumentNotFoundError(f"Note '{note_id}' not found in shop '{shop_id}'")
                 if notes[note_id].get("stocked"):
                     return None
-                notes[note_id] = {**notes[note_id], "stocked": True}
+                notes[note_id] = {
+                    **notes[note_id],
+                    "stocked": True,
+                    "stocked_at": datetime.now(timezone.utc),
+                }
                 return dict(notes[note_id])
 
         db = self._get_db()
@@ -439,10 +452,26 @@ class FirestoreClient:
             data = snap.to_dict()
             if data.get("stocked"):
                 return None
-            txn.update(doc_ref, {"stocked": True})
-            return {**data, "stocked": True}
+            stocked_at = datetime.now(timezone.utc)
+            txn.update(doc_ref, {"stocked": True, "stocked_at": stocked_at})
+            return {**data, "stocked": True, "stocked_at": stocked_at}
 
         return await _txn(transaction)
+
+    async def list_notes_stocked_since(
+        self, shop_id: str, since: datetime
+    ) -> list[dict[str, Any]]:
+        """Notes (handwritten lists) added to stock at or after `since`."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                notes = self._memory.collection(shop_id, "notes").values()
+                return [
+                    dict(note)
+                    for note in notes
+                    if note.get("stocked_at") is not None and note["stocked_at"] >= since
+                ]
+        col = self._shop_ref(shop_id).collection("notes")
+        return [snap.to_dict() async for snap in col.where("stocked_at", ">=", since).stream()]
 
     # --- Khata Operations ---
 

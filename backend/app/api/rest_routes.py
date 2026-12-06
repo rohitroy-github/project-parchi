@@ -19,6 +19,7 @@ from app.schemas.protocol import (
     HealthResponse,
     InventoryResponse,
     NoteReadResponse,
+    NoteStockResponse,
     OrderCancelResponse,
     OrderConfirmRequest,
     OrderConfirmResponse,
@@ -30,6 +31,7 @@ from app.telemetry import traced_span
 from app.tools import get_services
 from app.tools.clerk_tools import (
     NoteReaderUnavailable,
+    add_note_to_stock,
     read_handwritten_note,
     scan_supplier_bill,
 )
@@ -349,3 +351,23 @@ async def read_note(shop_id: str, request: Request) -> NoteReadResponse:
             logger.warning("Note read failed: Gemini busy", extra={"shop_id": shop_id})
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return NoteReadResponse.model_validate(result)
+
+
+@router.post(
+    "/api/v1/shops/{shop_id}/notes/{note_id}/stock", response_model=NoteStockResponse
+)
+async def stock_note(shop_id: str, note_id: str) -> NoteStockResponse:
+    """Add a read handwritten list to stock: only items the shop stocks, and only once.
+
+    The app's "Add to stock" button calls this directly, so it never depends on the
+    voice agent choosing the right tool. A repeat call returns already_added=True.
+    """
+    with traced_span("rest.stock_note", attributes={"shop_id": shop_id, "note_id": note_id}):
+        result = await add_note_to_stock(shop_id=shop_id, note_id=note_id)
+        if result.get("already_added"):
+            return NoteStockResponse(note_id=note_id, already_added=True)
+        if not result.get("added"):
+            raise HTTPException(status_code=404, detail=f"Note '{note_id}' not found")
+        return NoteStockResponse.model_validate(
+            {"note_id": note_id, "items": result["items"], "skipped": result["skipped"]}
+        )

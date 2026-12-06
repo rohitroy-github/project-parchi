@@ -787,6 +787,161 @@ def test_add_note_to_stock_applies_once(
     assert unknown["added"] is False
 
 
+def _read_fake_note(
+    api_ctx: ApiTestContext, shop_id: str, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """Read a note saying 10 kg atta, 5 kg chini, 100 kg maida; returns its note_id."""
+
+    async def _fake_reader(image_bytes: bytes, mime_type: str = "image/jpeg") -> ParsedNoteSchema:
+        return ParsedNoteSchema(
+            items=[
+                ParsedNoteLineItem(item="atta", qty=10, unit="kg"),
+                ParsedNoteLineItem(item="chini", qty=5, unit="kg"),
+                ParsedNoteLineItem(item="maida", qty=100, unit="kg"),
+            ]
+        )
+
+    monkeypatch.setattr(clerk_tools, "read_note_with_gemini", _fake_reader)
+    resp = api_ctx.client.post(
+        f"/api/v1/shops/{shop_id}/notes/read",
+        json={"image_b64": base64.b64encode(b"note").decode()},
+    )
+    assert resp.status_code == 200
+    return resp.json()["note_id"]
+
+
+def test_stock_note_endpoint_adds_a_note_once(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app's "Add to stock" button: POST notes/{id}/stock adds the list exactly once."""
+    portal = api_ctx.client.portal
+    assert portal is not None
+    note_id = _read_fake_note(api_ctx, demo_shop_id, monkeypatch)
+    atta_before = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert atta_before is not None
+    url = f"/api/v1/shops/{demo_shop_id}/notes/{note_id}/stock"
+
+    first = api_ctx.client.post(url)
+    assert first.status_code == 200
+    body = first.json()
+    assert body["note_id"] == note_id and body["already_added"] is False
+    assert [(i["sku_id"], i["qty_delta"]) for i in body["items"]] == [
+        ("atta_5kg", 2),
+        ("cheeni_1kg", 5),
+    ]
+    assert body["items"][0]["current_qty"] == atta_before.current_qty + 2
+    assert body["skipped"] == ["maida"]
+
+    again = api_ctx.client.post(url)
+    assert again.status_code == 200
+    assert again.json() == {
+        "note_id": note_id,
+        "already_added": True,
+        "items": [],
+        "skipped": [],
+    }
+    atta_after = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert atta_after is not None and atta_after.current_qty == atta_before.current_qty + 2
+
+    missing = api_ctx.client.post(f"/api/v1/shops/{demo_shop_id}/notes/note_nope/stock")
+    assert missing.status_code == 404
+
+
+def test_update_stock_refuses_to_re_add_a_stocked_note(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If the agent re-adds a stocked list item by item, update_stock refuses those lines."""
+    portal = api_ctx.client.portal
+    assert portal is not None
+    note_id = _read_fake_note(api_ctx, demo_shop_id, monkeypatch)
+    assert api_ctx.client.post(f"/api/v1/shops/{demo_shop_id}/notes/{note_id}/stock").status_code == 200
+    atta = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    chini = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "cheeni_1kg")
+    assert atta is not None and chini is not None
+
+    # Same amounts as the list, in the SKU's unit (2 packets) or as written (5 kg).
+    for item, qty in (("atta", 2), ("chini", 5), ("atta", 10)):
+        refused = portal.call(clerk_tools.update_stock, demo_shop_id, item, qty, "restock")
+        assert refused["updated"] is False and refused["already_added"] is True
+        assert refused["note_id"] == note_id
+
+    same_atta = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    same_chini = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "cheeni_1kg")
+    assert same_atta is not None and same_atta.current_qty == atta.current_qty
+    assert same_chini is not None and same_chini.current_qty == chini.current_qty
+
+    # Other restocks and sales still work.
+    other = portal.call(clerk_tools.update_stock, demo_shop_id, "atta", 3, "restock")
+    assert other["updated"] is True and other["current_qty"] == atta.current_qty + 3
+    sale = portal.call(clerk_tools.update_stock, demo_shop_id, "chini", -5, "sale")
+    assert sale["updated"] is True and sale["current_qty"] == chini.current_qty - 5
+
+
+def test_a_re_scanned_list_is_not_added_twice(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second photo of the same list gets a new note_id but is still added only once."""
+    from datetime import timedelta
+
+    portal = api_ctx.client.portal
+    assert portal is not None
+    first_id = _read_fake_note(api_ctx, demo_shop_id, monkeypatch)
+    second_id = _read_fake_note(api_ctx, demo_shop_id, monkeypatch)
+    assert first_id != second_id
+    url = f"/api/v1/shops/{demo_shop_id}/notes/{{}}/stock"
+    assert api_ctx.client.post(url.format(first_id)).json()["already_added"] is False
+    atta = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert atta is not None
+
+    rescan = api_ctx.client.post(url.format(second_id))
+    assert rescan.status_code == 200
+    assert rescan.json()["already_added"] is True and rescan.json()["items"] == []
+    same = portal.call(api_ctx.services.firestore.get_sku, demo_shop_id, "atta_5kg")
+    assert same is not None and same.current_qty == atta.current_qty
+
+    # A different list is added as usual.
+    async def _other_reader(image_bytes: bytes, mime_type: str = "image/jpeg") -> ParsedNoteSchema:
+        return ParsedNoteSchema(items=[ParsedNoteLineItem(item="atta", qty=5, unit="kg")])
+
+    monkeypatch.setattr(clerk_tools, "read_note_with_gemini", _other_reader)
+    other_id = api_ctx.client.post(
+        f"/api/v1/shops/{demo_shop_id}/notes/read",
+        json={"image_b64": base64.b64encode(b"other").decode()},
+    ).json()["note_id"]
+    other = api_ctx.client.post(url.format(other_id)).json()
+    assert other["already_added"] is False
+    assert [(i["sku_id"], i["qty_delta"]) for i in other["items"]] == [("atta_5kg", 1)]
+
+    # Once the window has passed, the same list can come in again (a new delivery).
+    monkeypatch.setattr(clerk_tools, "NOTE_REPEAT_WINDOW", timedelta(seconds=0))
+    later = api_ctx.client.post(url.format(second_id)).json()
+    assert later["already_added"] is False and len(later["items"]) == 2
+
+
+def test_update_stock_allows_the_same_amount_once_the_window_passes(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The repeat guard only covers lists added in the last few minutes."""
+    from datetime import timedelta
+
+    portal = api_ctx.client.portal
+    assert portal is not None
+    note_id = _read_fake_note(api_ctx, demo_shop_id, monkeypatch)
+    assert api_ctx.client.post(f"/api/v1/shops/{demo_shop_id}/notes/{note_id}/stock").status_code == 200
+
+    monkeypatch.setattr(clerk_tools, "NOTE_REPEAT_WINDOW", timedelta(seconds=0))
+    later = portal.call(clerk_tools.update_stock, demo_shop_id, "atta", 2, "restock")
+    assert later["updated"] is True
+
+
 def test_note_reader_falls_back_when_a_model_hangs(monkeypatch: pytest.MonkeyPatch) -> None:
     """A model that hangs is abandoned after the time limit and the fallback answers."""
     calls: list[str] = []

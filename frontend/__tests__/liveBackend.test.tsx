@@ -189,6 +189,7 @@ function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
         alerts: [],
       }),
       readNote: jest.fn(),
+      stockNote: jest.fn(),
       getInventory,
       createSku,
       updateSku,
@@ -376,6 +377,75 @@ test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATE
   await flush();
   expect(live.getInventory).toHaveBeenCalledTimes(2);
   expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent('17');
+});
+
+test('live: "Stock mein jodo" on a list photo calls the backend, not the agent, then reloads stock', async () => {
+  const stock = { items: [sku('atta_5kg', 'Aashirvaad Atta 5 kg', 6, 4)] };
+  const live = fakeLiveBackend(stock);
+  live.backend.rest.readNote = jest.fn(async () => ({
+    note_id: 'note_ab12cd',
+    items: [
+      {
+        item: 'atta',
+        qty: 10,
+        unit: 'kg',
+        sku_id: 'atta_5kg',
+        sku_name: 'Aashirvaad Atta 5 kg',
+        current_qty: 6,
+        sku_unit: 'packet',
+        sku_qty: 2,
+      },
+    ],
+    unmatched_items: [],
+  }));
+  live.backend.rest.stockNote = jest.fn(async (noteId: string) => {
+    stock.items = [sku('atta_5kg', 'Aashirvaad Atta 5 kg', 8, 4)];
+    return {
+      note_id: noteId,
+      already_added: false,
+      items: [
+        {
+          sku_id: 'atta_5kg',
+          name: 'Aashirvaad Atta 5 kg',
+          qty_delta: 2,
+          current_qty: 8,
+          unit: 'packet',
+          days_left: 2,
+        },
+      ],
+      skipped: [],
+    };
+  });
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      pickPhoto={async () => ({
+        uri: 'file:///note.jpg',
+        base64: 'AAAA',
+        mimeType: 'image/jpeg',
+      })}
+      speaker={{ speak: () => {}, stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+
+  await fireEvent.press(screen.getByTestId('note-camera'));
+  await fireEvent.press(screen.getByTestId('note-take-photo'));
+  await flush();
+  const loadsBefore = live.getInventory.mock.calls.length;
+  await fireEvent.press(screen.getByTestId('note-restock'));
+  await flush();
+
+  expect(live.backend.rest.stockNote).toHaveBeenCalledWith('note_ab12cd');
+  expect(live.sentText).toEqual([]);
+  expect(screen.getByText('Ab stock mein: 8 packet')).toBeTruthy();
+  expect(live.getInventory).toHaveBeenCalledTimes(loadsBefore + 1);
+
+  await openPage(/Inventory/);
+  expect(screen.getByTestId('inventory-qty-atta_5kg')).toHaveTextContent('8');
 });
 
 async function openPage(name: RegExp) {

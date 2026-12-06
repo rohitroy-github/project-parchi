@@ -222,6 +222,29 @@ class NoteReadResponse(BaseModel):
     unmatched_items: list[str] = Field(default_factory=list)
 
 
+class NoteStockedItem(BaseModel):
+    """One item a note added to stock."""
+
+    sku_id: str
+    name: str
+    qty_delta: float
+    current_qty: float
+    unit: str
+    days_left: float
+
+
+class NoteStockResponse(BaseModel):
+    """Response from POST /api/v1/shops/{shop_id}/notes/{note_id}/stock.
+
+    A note is added once: asking again returns already_added=True and changes nothing.
+    """
+
+    note_id: str
+    already_added: bool = False
+    items: list[NoteStockedItem] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+
+
 # --- Pub/Sub Envelope & Domain Event Models ---
 
 

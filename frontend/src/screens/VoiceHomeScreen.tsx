@@ -52,12 +52,7 @@ import {
   type PhotoSource,
 } from '../camera/notePhoto';
 import { ConfirmCard } from '../components/ConfirmCard';
-import {
-  isStockable,
-  NoteCard,
-  noteList,
-  type NoteState,
-} from '../components/NoteCard';
+import { NoteCard, noteList, type NoteState } from '../components/NoteCard';
 import { PhotoSourceSheet } from '../components/PhotoSourceSheet';
 import { Icon } from '../components/Icon';
 import { MicButton, type MicState } from '../components/MicButton';
@@ -215,14 +210,19 @@ export function VoiceHomeScreen({
       setNote({ status: 'error', uri: photo.uri });
     }
   };
-  // Add to stock: only what the shop stocks, with the note id so the agent's
-  // add_note_to_stock tool applies it once. Order: everything, so the agent can
-  // say which items no trader has.
-  const restockNote = () => {
-    if (note?.status !== 'ready') return;
-    const list = noteList(note.items.filter(isStockable));
-    send(t('note.restockAsk', { id: note.noteId, list }));
-    setNote(null);
+  // Add to stock goes straight to the backend, which adds each list only once
+  // (not through the agent, which could add it again item by item). Order asks
+  // the agent with everything, so it can say which items no trader has.
+  const restockNote = async () => {
+    if (note?.status !== 'ready' || note.adding) return;
+    const current = note;
+    setNote({ ...current, adding: true, addFailed: false });
+    try {
+      const result = await actions.stockNote(current.noteId);
+      setNote({ status: 'stocked', uri: current.uri, result });
+    } catch {
+      setNote({ ...current, adding: false, addFailed: true });
+    }
   };
   const orderNote = () => {
     if (note?.status !== 'ready') return;
@@ -455,7 +455,7 @@ export function VoiceHomeScreen({
           >
             <NoteCard
               note={note}
-              onRestock={restockNote}
+              onRestock={() => void restockNote()}
               onOrder={orderNote}
               onClose={() => setNote(null)}
             />

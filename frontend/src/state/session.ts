@@ -47,7 +47,8 @@ export type SessionAction =
   | { type: 'user_text'; text: string }
   | { type: 'server'; message: ServerMessage }
   | { type: 'order_confirmed'; response: OrderConfirmResponse }
-  | { type: 'draft_cancelled'; draftId: string };
+  | { type: 'draft_cancelled'; draftId: string }
+  | { type: 'stock_changed' };
 
 /**
  * Merge a transcript chunk into the open bubble of the same role.
@@ -183,5 +184,8 @@ export function sessionReducer(
         ...state,
         draft: state.draft?.draft_id === action.draftId ? null : state.draft,
       };
+    case 'stock_changed':
+      // A REST write (e.g. adding a note to stock) changed stock: refetch it.
+      return { ...state, stockVersion: state.stockVersion + 1 };
   }
 }

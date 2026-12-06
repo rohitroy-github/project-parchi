@@ -8,6 +8,7 @@ import React, {
 } from 'react';
 import { createBackend, type Backend } from '../api';
 import type {
+  NoteStockResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
 } from '../api/protocol';
@@ -26,6 +27,8 @@ export interface SessionActions {
   stopMic(): void;
   confirmDraft(draftId: string): Promise<OrderConfirmResponse>;
   cancelDraft(draftId: string): Promise<OrderCancelResponse>;
+  /** Add a read handwritten list to stock (once), then refresh the stock. */
+  stockNote(noteId: string): Promise<NoteStockResponse>;
   runDemo?: () => void;
 }
 
@@ -108,6 +111,11 @@ export function SessionProvider({
       cancelDraft: async draftId => {
         const response = await backend.rest.cancelOrder(draftId);
         dispatch({ type: 'draft_cancelled', draftId });
+        return response;
+      },
+      stockNote: async noteId => {
+        const response = await backend.rest.stockNote(noteId);
+        if (response.items.length > 0) dispatch({ type: 'stock_changed' });
         return response;
       },
       runDemo: backend.runDemo,

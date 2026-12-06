@@ -92,6 +92,12 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   let draftCounter = 0;
   let draft: OrderDraft | null = null;
   const confirmed = new Map<string, ConfirmedOrder[]>();
+  // The demo note's stocked lines; each note is added to stock once.
+  const NOTE_STOCK: [skuId: string, qty: number][] = [
+    ['atta_5kg', 2],
+    ['cheeni_1kg', 5],
+  ];
+  const stockedNotes = new Set<string>();
 
   const emit = (message: ServerMessage) => messages.emit(message);
 
@@ -496,6 +502,31 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
           ],
           unmatched_items: ['maida'],
         };
+      },
+      stockNote: async noteId => {
+        await new Promise(resolve => setTimeout(resolve, stepMs));
+        if (noteId !== 'note_demo1') throw new Error('NOTE_NOT_FOUND');
+        if (stockedNotes.has(noteId)) {
+          return { note_id: noteId, already_added: true, items: [], skipped: [] };
+        }
+        stockedNotes.add(noteId);
+        const items = NOTE_STOCK.flatMap(([skuId, qty]) => {
+          const row = stock.find(r => r.sku_id === skuId);
+          if (!row) return [];
+          row.current_qty += qty;
+          const sku = toSku(row);
+          return [
+            {
+              sku_id: sku.sku_id,
+              name: sku.name,
+              qty_delta: qty,
+              current_qty: sku.current_qty,
+              unit: sku.unit,
+              days_left: sku.days_left,
+            },
+          ];
+        });
+        return { note_id: noteId, already_added: false, items, skipped: ['maida'] };
       },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {

@@ -229,6 +229,27 @@ export interface NoteReadResponse {
   unmatched_items: string[];
 }
 
+/** One item a note added to stock. */
+export interface NoteStockedItem {
+  sku_id: string;
+  name: string;
+  qty_delta: number;
+  current_qty: number;
+  unit: string;
+  days_left: number;
+}
+
+/**
+ * POST /notes/{note_id}/stock: a note is added once; asking again returns
+ * already_added with no items and changes nothing.
+ */
+export interface NoteStockResponse {
+  note_id: string;
+  already_added: boolean;
+  items: NoteStockedItem[];
+  skipped: string[];
+}
+
 export interface OrderConfirmResponse {
   draft_id: string;
   status: OrderDraftStatus;

@@ -3,6 +3,7 @@ import type {
   HealthResponse,
   InventoryResponse,
   NoteReadResponse,
+  NoteStockResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
   OrdersListResponse,
@@ -51,6 +52,11 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
         method: 'POST',
         body: JSON.stringify({ image_b64: `data:${mimeType};base64,${base64}` }),
       }),
+    stockNote: noteId =>
+      request<NoteStockResponse>(
+        `${base}/notes/${encodeURIComponent(noteId)}/stock`,
+        { method: 'POST' },
+      ),
     confirmOrder: draftId =>
       request<OrderConfirmResponse>(
         `${base}/orders/${encodeURIComponent(draftId)}/confirm`,

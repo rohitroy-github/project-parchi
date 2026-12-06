@@ -1,7 +1,8 @@
 /**
  * Photo of a handwritten list (parchi) through the real UI, with the mock
  * backend and a fake camera: camera → list matched to stock → "Best price pe
- * order" asks the agent; a denied camera shows a hint; noteList formatting.
+ * order" asks the agent; "Stock mein jodo" adds it through the backend once;
+ * a denied camera shows a hint; noteList formatting.
  */
 import React from 'react';
 import {
@@ -82,7 +83,13 @@ async function signedInApp(pickPhoto: PhotoPicker) {
   }
   await fireEvent.press(screen.getByRole('button', { name: 'Account banao' }));
   await flush();
-  return sent;
+  return { sent, backend };
+}
+
+async function scanNote() {
+  await fireEvent.press(screen.getByTestId('note-camera'));
+  await fireEvent.press(screen.getByTestId('note-take-photo'));
+  await flush();
 }
 
 afterEach(async () => {
@@ -93,7 +100,7 @@ afterEach(async () => {
 
 test('camera → the list matched to stock → order it at the best price', async () => {
   const sources: string[] = [];
-  const sent = await signedInApp(async source => {
+  const { sent } = await signedInApp(async source => {
     sources.push(source);
     return { uri: 'file:///note.jpg', base64: 'AAAA', mimeType: 'image/jpeg' };
   });
@@ -127,8 +134,8 @@ test('camera → the list matched to stock → order it at the best price', asyn
   expect(screen.queryByTestId('note-card')).toBeNull();
 });
 
-test('"Stock mein jodo" asks the agent to add the list; ✕ just closes', async () => {
-  const sent = await signedInApp(async () => ({
+test('"Stock mein jodo" adds the list through the backend, only once; ✕ just closes', async () => {
+  const { sent } = await signedInApp(async () => ({
     uri: 'file:///note.jpg',
     base64: 'AAAA',
     mimeType: 'image/jpeg',
@@ -138,15 +145,61 @@ test('"Stock mein jodo" asks the agent to add the list; ✕ just closes', async 
   await flush();
   await fireEvent.press(screen.getByTestId('note-close'));
   expect(screen.queryByTestId('note-card')).toBeNull();
-  expect(sent).toEqual([]);
 
-  await fireEvent.press(screen.getByTestId('note-camera'));
-  await fireEvent.press(screen.getByTestId('note-take-photo'));
-  await flush();
+  await scanNote();
   await fireEvent.press(screen.getByTestId('note-restock'));
-  expect(sent).toEqual([
-    'Parchi note_demo1 ka maal stock mein jodo: 2 packet Aashirvaad Atta 5 kg, 5 kg Sugar / Cheeni',
-  ]);
+  await flush();
+  expect(screen.getByTestId('note-summary')).toHaveTextContent(
+    'Stock mein jud gaya ✓',
+  );
+  const atta = screen.getByTestId('note-added-atta_5kg');
+  expect(within(atta).getByText('+2 packet')).toBeTruthy();
+  expect(within(atta).getByText('Ab stock mein: 8 packet')).toBeTruthy();
+  expect(screen.getByTestId('note-added-cheeni_1kg')).toBeTruthy();
+  expect(screen.getByTestId('note-skipped')).toHaveTextContent(
+    'Nahi joda (dukaan mein nahi rakhte): maida',
+  );
+  expect(screen.queryByTestId('note-restock')).toBeNull();
+  expect(sent).toEqual([]); // the agent isn't asked: it could add it twice
+
+  // The same list again: the backend refuses, nothing is added.
+  await fireEvent.press(screen.getByTestId('note-close'));
+  await scanNote();
+  await fireEvent.press(screen.getByTestId('note-restock'));
+  await flush();
+  expect(screen.getByTestId('note-summary')).toHaveTextContent(
+    'Ye parchi pehle hi stock mein jud chuki hai',
+  );
+  expect(screen.queryByTestId('note-added-atta_5kg')).toBeNull();
+});
+
+test('a failed "Stock mein jodo" says so and can be tried again', async () => {
+  const { backend } = await signedInApp(async () => ({
+    uri: 'file:///note.jpg',
+    base64: 'AAAA',
+    mimeType: 'image/jpeg',
+  }));
+  const stockNote = backend.rest.stockNote;
+  backend.rest.stockNote = jest
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(stockNote);
+
+  await scanNote();
+  await fireEvent.press(screen.getByTestId('note-restock'));
+  await flush();
+  expect(
+    screen.getByText('Stock mein jod nahi paaye. Phir se koshish kariye.'),
+  ).toBeTruthy();
+  expect(screen.getByTestId('note-item-0')).toBeTruthy(); // the list is still there
+
+  await fireEvent.press(screen.getByTestId('note-restock'));
+  await flush();
+  expect(screen.getByTestId('note-summary')).toHaveTextContent(
+    'Stock mein jud gaya ✓',
+  );
+  expect(backend.rest.stockNote).toHaveBeenCalledTimes(2);
+  expect(backend.rest.stockNote).toHaveBeenLastCalledWith('note_demo1');
 });
 
 test('no camera permission shows a hint; backing out does nothing', async () => {
