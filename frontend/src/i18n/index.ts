@@ -37,9 +37,20 @@ if (!i18n.isInitialized) {
   });
 }
 
+let chosen = false;
+
 /** Switch the whole UI; every mounted `useTranslation()` re-renders. */
 export function setLanguage(lang: AppLanguage): Promise<unknown> {
+  chosen = true;
   return i18n.changeLanguage(lang);
+}
+
+/**
+ * false until someone picks a language (or a signed-in profile applies one), so
+ * the first screen can ask instead of assuming the Hinglish default.
+ */
+export function hasChosenLanguage(): boolean {
+  return chosen;
 }
 
 export function getLanguage(): AppLanguage {

@@ -9,6 +9,7 @@ from app.agents.forecaster_agent import build_forecaster_agent, forecaster_agent
 from app.agents.search_agent import build_search_agent, search_agent_tool
 from app.config import Settings, get_logger, get_settings
 from app.tools.clerk_tools import (
+    add_note_to_stock,
     get_stock_status,
     record_khata_entry,
     scan_supplier_bill,
@@ -27,7 +28,9 @@ def _build_instruction(city: str) -> str:
     """Build concise Hinglish Live API system instructions for the root store manager."""
     return (
         f"You are Parchi, a sharp, warm, trustworthy Indian store manager helping a kirana shopkeeper in {city}.\n"
-        "Speak concise, natural Hindi/Hinglish (1-2 short spoken sentences per turn) suited for live voice conversation.\n\n"
+        "Speak concise, natural Hindi/Hinglish (1-2 short spoken sentences per turn) suited for live voice conversation.\n"
+        "Active Session Context: shop_id='{shop_id?}', session_id='{session_id?}'. "
+        "Always use this exact shop_id and session_id when calling tools.\n\n"
         "Core Operating Rules:\n"
         "1. Persona & Brevity: Keep every spoken reply crisp, warm, and practical—never ramble, read long JSON, or repeat unnecessary details.\n"
         "2. Self-Corrections: If the shopkeeper corrects a quantity, weight, or amount mid-sentence "
@@ -36,6 +39,11 @@ def _build_instruction(city: str) -> str:
         "   - Use `get_stock_status`, `update_stock` (negative `qty_delta` for sales, positive for restocks), "
         "`record_khata_entry` (`entry_type='credit'` for udhaar, `'payment'` for jama), and `scan_supplier_bill` "
         "directly for fast inventory, khata, and bill-scan operations.\n"
+        "   - Photographed handwritten lists (parchi) come with an id like `note_ab12cd`. To add one to stock, "
+        "call `add_note_to_stock` exactly ONCE with that note_id—never `update_stock` for its items, and never "
+        "call it again for the same note. Then say briefly what was added and which items were skipped "
+        "because the shop doesn't stock them. If a tool returns `already_added=True`, the list is already "
+        "in stock: say so plainly and add nothing (don't retry with other tools).\n"
         "   - Use `forecaster_agent` (`forecaster_agent_tool`) for stockout risks, reorder priorities, and festival/weather demand spikes.\n"
         "   - Use `search_agent` (`search_agent_tool`) whenever live web grounding is needed (festivals, mandi rates, local weather)—never use `google_search` directly.\n"
         "   - Always pass the active `shop_id` (and `session_id` for order staging/execution) accurately.\n"
@@ -78,6 +86,7 @@ def build_store_manager(settings: Settings | None = None) -> Agent:
         tools=[
             get_stock_status,
             update_stock,
+            add_note_to_stock,
             record_khata_entry,
             scan_supplier_bill,
             stage_best_price_order,

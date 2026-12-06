@@ -9,9 +9,12 @@ import { BackHandler, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useAuth } from '../auth/AuthProvider';
 import { MenuDrawer, type MenuPage } from '../components/MenuDrawer';
+import { getLanguage } from '../i18n';
 import { useSession } from '../state/SessionProvider';
-import { ordersFromInbox, sampleOrders } from '../state/shop';
+import type { ConfirmedOrder } from '../api/protocol';
+import { mergeOrders, ordersFromInbox, sampleOrders } from '../state/shop';
 import { colors } from '../theme';
+import type { PhotoPicker } from '../camera/notePhoto';
 import type { Recognizer } from '../voice/recognizer';
 import type { Speaker } from '../voice/speaker';
 import { InventoryScreen } from './inventory/InventoryScreen';
@@ -24,18 +27,39 @@ type Route = { name: MenuPage } | { name: 'order'; id: string };
 type Props = {
   recognizer?: Recognizer;
   speaker?: Speaker;
+  pickPhoto?: PhotoPicker;
 };
 
-export function MainScreen({ recognizer, speaker }: Props) {
+export function MainScreen({ recognizer, speaker, pickPhoto }: Props) {
   const auth = useAuth();
-  const { state } = useSession();
+  const { state, backend } = useSession();
+  const live = backend.mode === 'live';
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const [samples] = useState(() => sampleOrders());
+  // Live: order history from GET /orders, reloaded after each new order.
+  // Mock: orders placed in this session, then sample history.
+  const [history, setHistory] = useState<ConfirmedOrder[]>([]);
+  const [samples] = useState(sampleOrders);
+  useEffect(() => {
+    if (!live) return;
+    let alive = true;
+    backend.rest
+      .listOrders()
+      .then(response => {
+        if (alive) setHistory(response.orders);
+      })
+      .catch(() => {}); // offline: keep what's on screen
+    return () => {
+      alive = false;
+    };
+  }, [live, backend, state.inbox.length]);
   const orders = useMemo(
-    () => [...ordersFromInbox(state.inbox), ...samples],
-    [state.inbox, samples],
+    () =>
+      live
+        ? ordersFromInbox(mergeOrders(state.inbox, history), 1001)
+        : [...ordersFromInbox(state.inbox), ...samples],
+    [live, state.inbox, history, samples],
   );
 
   useEffect(() => {
@@ -68,6 +92,8 @@ export function MainScreen({ recognizer, speaker }: Props) {
   const order =
     route.name === 'order' ? orders.find(o => o.id === route.id) : undefined;
   const shopName = auth.state.status === 'ready' ? auth.state.profile.shop_name : '';
+  const language =
+    auth.state.status === 'ready' ? auth.state.profile.preferred_language : getLanguage();
 
   return (
     <View style={styles.root}>
@@ -79,6 +105,7 @@ export function MainScreen({ recognizer, speaker }: Props) {
         <VoiceHomeScreen
           recognizer={recognizer}
           speaker={speaker}
+          pickPhoto={pickPhoto}
           onOpenMenu={openMenu}
         />
       </View>
@@ -107,6 +134,8 @@ export function MainScreen({ recognizer, speaker }: Props) {
         open={menuOpen}
         current={page}
         shopName={shopName}
+        language={language}
+        onLanguageChange={lang => void auth.setPreferredLanguage(lang)}
         onNavigate={navigate}
         onClose={() => setMenuOpen(false)}
         onLogout={logout}

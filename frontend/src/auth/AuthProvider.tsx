@@ -16,7 +16,9 @@ import React, {
 import { config } from '../config';
 import { setLanguage } from '../i18n';
 import { createLocalAuthService } from './localAuthService';
+import { createRemoteAuthService } from './remoteAuthService';
 import type {
+  AppLanguage,
   AuthProvider as Provider,
   AuthResult,
   AuthService,
@@ -36,6 +38,8 @@ export interface AuthContextValue {
   signUp(values: SignUpValues): Promise<AuthResult>;
   signIn(email: string, password: string): Promise<AuthResult>;
   completeProfile(values: ProfileValues): Promise<AuthResult>;
+  /** Switch the app language now and save it to the signed-in profile. */
+  setPreferredLanguage(lang: AppLanguage): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -71,8 +75,13 @@ interface Props {
 }
 
 export function AuthProvider({ children, service: injected }: Props) {
+  // A backend URL → accounts on the backend; none → demo accounts on the phone.
   const service = useMemo(
-    () => injected ?? createLocalAuthService(),
+    () =>
+      injected ??
+      (config.USE_MOCK
+        ? createLocalAuthService()
+        : createRemoteAuthService(config.API_URL)),
     [injected],
   );
   const [state, setState] = useState<AuthState>({ status: 'loading' });
@@ -107,6 +116,13 @@ export function AuthProvider({ children, service: injected }: Props) {
     async (values: SignUpValues): Promise<AuthResult> => {
       signingUp.current = true;
       try {
+        if (service.signUpWithProfile) {
+          const created = await service.signUpWithProfile(values);
+          if (!created.ok) return created;
+          generation.current++;
+          goReady(created.user, created.profile);
+          return { ok: true, user: created.user };
+        }
         const result = await service.signUp(values.email, values.password);
         if (!result.ok) return result;
         generation.current++;
@@ -144,15 +160,29 @@ export function AuthProvider({ children, service: injected }: Props) {
     [service, state, goReady],
   );
 
+  const setPreferredLanguage = useCallback(
+    async (lang: AppLanguage) => {
+      void setLanguage(lang);
+      if (state.status !== 'ready') return;
+      const profile = { ...state.profile, preferred_language: lang };
+      setState({ ...state, profile });
+      // The switch already happened on screen; a failed save only means the
+      // old language comes back on the next sign-in.
+      await service.saveProfile(state.user.uid, profile).catch(() => {});
+    },
+    [service, state],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       state,
       signUp,
       signIn: (email, password) => service.signIn(email, password),
       completeProfile,
+      setPreferredLanguage,
       signOut: () => service.signOut(),
     }),
-    [state, signUp, completeProfile, service],
+    [state, signUp, completeProfile, setPreferredLanguage, service],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

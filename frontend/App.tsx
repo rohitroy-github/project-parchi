@@ -12,6 +12,8 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type { Backend } from './src/api';
+import type { AudioIO } from './src/audio/audio';
+import type { PhotoPicker } from './src/camera/notePhoto';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
 import type { AuthService } from './src/auth/types';
 import { AuthFlow } from './src/screens/auth/AuthFlow';
@@ -29,9 +31,17 @@ type Props = {
   authService?: AuthService;
   recognizer?: Recognizer;
   speaker?: Speaker;
+  audio?: AudioIO;
+  pickPhoto?: PhotoPicker;
 };
 
-function Gate({ backend, recognizer, speaker }: Omit<Props, 'authService'>) {
+function Gate({
+  backend,
+  recognizer,
+  speaker,
+  audio,
+  pickPhoto,
+}: Omit<Props, 'authService'>) {
   const { state } = useAuth();
   switch (state.status) {
     case 'loading':
@@ -51,9 +61,17 @@ function Gate({ backend, recognizer, speaker }: Omit<Props, 'authService'>) {
       );
     case 'ready':
       return (
-        <SessionProvider backend={backend}>
+        <SessionProvider
+          backend={backend}
+          audio={audio}
+          shopId={state.profile.shop_id}
+        >
           <ShopProvider ownerId={state.user.uid}>
-            <MainScreen recognizer={recognizer} speaker={speaker} />
+            <MainScreen
+              recognizer={recognizer}
+              speaker={speaker}
+              pickPhoto={pickPhoto}
+            />
           </ShopProvider>
         </SessionProvider>
       );

@@ -6,7 +6,7 @@ from google.adk.agents import LlmAgent
 from google.adk.tools.agent_tool import AgentTool
 
 from app.agents.search_agent import build_search_agent, search_agent_tool
-from app.config import Settings, get_logger, get_settings
+from app.config import Settings, configure_specialist_model_location, get_logger, get_settings
 from app.tools.forecast_tools import get_stockout_risks
 
 logger = get_logger(__name__)
@@ -49,6 +49,7 @@ def build_forecaster_agent(settings: Settings | None = None) -> LlmAgent:
         instruction=_build_instruction(cfg.DEFAULT_SHOP_CITY),
         tools=[get_stockout_risks, search_tool],
     )
+    configure_specialist_model_location(agent, cfg)
     logger.info(
         "Initialized forecaster_agent",
         extra={

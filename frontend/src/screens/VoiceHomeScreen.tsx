@@ -2,6 +2,8 @@
  * The demo screen (SPEC §5.2 + §5.3 + §5.4, folded into one for 6 Dec):
  * greeting → big mic → live transcript → Parchi's reply shown and spoken →
  * ConfirmCard when the backend stages an order → Haan sends it.
+ * The camera button reads a photo of a handwritten list (NoteCard); its buttons
+ * ask the agent to add the list to stock or order it at the best price.
  *
  * Speech-to-text needs the development build; in Expo Go the typing row is the
  * way in, and the rest of the flow is identical.
@@ -44,7 +46,14 @@ import {
   touch,
   type,
 } from '../theme';
+import {
+  pickNotePhoto,
+  type PhotoPicker,
+  type PhotoSource,
+} from '../camera/notePhoto';
 import { ConfirmCard } from '../components/ConfirmCard';
+import { NoteCard, noteList, type NoteState } from '../components/NoteCard';
+import { PhotoSourceSheet } from '../components/PhotoSourceSheet';
 import { Icon } from '../components/Icon';
 import { MicButton, type MicState } from '../components/MicButton';
 import { SuggestionChip } from '../components/SuggestionChip';
@@ -59,6 +68,8 @@ type Props = {
   /** Tests inject fakes; the app uses the phone's recognizer and voice. */
   recognizer?: Recognizer;
   speaker?: Speaker;
+  /** Tests inject a fake; the app uses the camera / gallery. */
+  pickPhoto?: PhotoPicker;
   /** Shows ☰ left of the shop icon; opens the menu (Inventory, Orders). */
   onOpenMenu?: () => void;
 };
@@ -68,11 +79,15 @@ const CHIP_KEYS = ['chips.order', 'chips.attaQuery', 'chips.udhaar'] as const;
 export function VoiceHomeScreen({
   recognizer: injectedRec,
   speaker: injectedSpk,
+  pickPhoto = pickNotePhoto,
   onOpenMenu,
 }: Props) {
   const { t } = useTranslation();
   const auth = useAuth();
-  const { state, actions, backend } = useSession();
+  const { state, actions, backend, audio } = useSession();
+  // Live backend + working audio: stream the mic to Gemini and play its own voice.
+  // Otherwise (mock backend, Expo Go): phone speech-to-text → text_input, phone TTS.
+  const liveVoice = backend.mode === 'live' && audio.available;
   const recognizer = useMemo(
     () => injectedRec ?? createRecognizer(),
     [injectedRec],
@@ -81,6 +96,8 @@ export function VoiceHomeScreen({
   const profile = auth.state.status === 'ready' ? auth.state.profile : null;
 
   const [listening, setListening] = useState(false);
+  /** Live mode: the mic is open and streaming; the server decides when a turn ends. */
+  const [streaming, setStreaming] = useState(false);
   const [partial, setPartial] = useState('');
   const [hint, setHint] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
@@ -88,6 +105,8 @@ export function VoiceHomeScreen({
   const [confirmError, setConfirmError] = useState<string | null>(null);
   // The sent card shows for the latest dispatched order until closed.
   const [closedDraftId, setClosedDraftId] = useState<string | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const [note, setNote] = useState<NoteState | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const spoken = useRef(new Set<number>());
 
@@ -116,9 +135,37 @@ export function VoiceHomeScreen({
     return () => offs.forEach(off => off());
   }, [recognizer, actions, t]);
 
+  // A dropped connection closes the mic, so nothing streams into the void.
+  useEffect(
+    () =>
+      backend.transport.onStatus(status => {
+        if (status !== 'open') {
+          actions.stopMic();
+          setStreaming(false);
+        }
+      }),
+    [backend, actions],
+  );
+
   const onMic = async () => {
     setHint(null);
     speaker.stop(); // tapping the mic stops Parchi talking (SPEC §5.3)
+    if (liveVoice) {
+      audio.flush();
+      if (streaming) {
+        actions.stopMic();
+        setStreaming(false);
+        return;
+      }
+      if (state.status !== 'open') {
+        setHint(t('voice.disconnected'));
+        return;
+      }
+      const started = await actions.startMic();
+      setStreaming(started);
+      if (!started) setHint(t('voice.permissionTitle'));
+      return;
+    }
     if (listening) {
       recognizer.stop();
       return;
@@ -136,13 +183,58 @@ export function VoiceHomeScreen({
     if (!clean) return;
     setHint(null);
     speaker.stop();
+    audio.flush(); // a new question cuts off the old answer
     actions.sendText(clean);
   };
 
-  // ---- speak each finished reply once ----
+  // ---- photo of a handwritten list → what it says → add to stock / order ----
+  const readNote = async (source: PhotoSource) => {
+    setPhotoSheet(false);
+    setHint(null);
+    const photo = await pickPhoto(source);
+    if (photo === 'denied') {
+      setHint(t('note.permission'));
+      return;
+    }
+    if (!photo) return;
+    setNote({ status: 'reading', uri: photo.uri });
+    try {
+      const result = await backend.rest.readNote(photo);
+      setNote({
+        status: 'ready',
+        uri: photo.uri,
+        noteId: result.note_id,
+        items: result.items,
+      });
+    } catch {
+      setNote({ status: 'error', uri: photo.uri });
+    }
+  };
+  // Add to stock goes straight to the backend, which adds each list only once
+  // (not through the agent, which could add it again item by item). Order asks
+  // the agent with everything, so it can say which items no trader has.
+  const restockNote = async () => {
+    if (note?.status !== 'ready' || note.adding) return;
+    const current = note;
+    setNote({ ...current, adding: true, addFailed: false });
+    try {
+      const result = await actions.stockNote(current.noteId);
+      setNote({ status: 'stocked', uri: current.uri, result });
+    } catch {
+      setNote({ ...current, adding: false, addFailed: true });
+    }
+  };
+  const orderNote = () => {
+    if (note?.status !== 'ready') return;
+    send(t('note.orderAsk', { list: noteList(note.items) }));
+    setNote(null);
+  };
+
+  // ---- speak each finished reply once (live voice plays Gemini's audio instead) ----
   const last: Bubble | undefined = state.bubbles[state.bubbles.length - 1];
   useEffect(() => {
     if (
+      !liveVoice &&
       last &&
       last.role === 'assistant' &&
       last.final &&
@@ -154,11 +246,11 @@ export function VoiceHomeScreen({
         rate: profile?.voice_rate ?? 1,
       });
     }
-  }, [last, speaker, profile]);
+  }, [last, speaker, profile, liveVoice]);
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
-  }, [state.bubbles.length, partial, state.draft]);
+  }, [state.bubbles.length, partial, state.draft, note]);
 
   // Tap or voice "haan" both end in lastDispatchedDraftId, so both show the card.
   const sentDraftId =
@@ -167,12 +259,13 @@ export function VoiceHomeScreen({
       : null;
 
   const waitingForReply = last?.role === 'user';
-  const micState: MicState = listening
+  const micOpen = listening || streaming;
+  const micState: MicState = micOpen
     ? 'listening'
     : waitingForReply
     ? 'thinking'
     : 'idle';
-  const micLabel = listening
+  const micLabel = micOpen
     ? t('voice.listening')
     : waitingForReply
     ? t('voice.thinking')
@@ -355,6 +448,19 @@ export function VoiceHomeScreen({
           </View>
         ) : null}
         {waitingForReply && !partial ? <TypingBubble /> : null}
+        {note ? (
+          <Animated.View
+            entering={FadeInDown.duration(300)}
+            style={styles.cardSlot}
+          >
+            <NoteCard
+              note={note}
+              onRestock={() => void restockNote()}
+              onOrder={orderNote}
+              onClose={() => setNote(null)}
+            />
+          </Animated.View>
+        ) : null}
         {draft ? (
           <Animated.View
             entering={FadeInDown.duration(300)}
@@ -396,6 +502,15 @@ export function VoiceHomeScreen({
           size={draft ? touch.micFloating : touch.micHome}
         />
         <View style={styles.composer}>
+          <Pressable
+            onPress={() => setPhotoSheet(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('note.camera')}
+            style={[styles.send, styles.sendIdle]}
+            testID="note-camera"
+          >
+            <Icon name="camera" size={21} color={colors.ink} />
+          </Pressable>
           <TextInput
             value={typed}
             onChangeText={setTyped}
@@ -435,6 +550,11 @@ export function VoiceHomeScreen({
           </Pressable>
         </View>
       </View>
+      <PhotoSourceSheet
+        visible={photoSheet}
+        onPick={source => void readNote(source)}
+        onClose={() => setPhotoSheet(false)}
+      />
     </SafeAreaView>
   );
 }

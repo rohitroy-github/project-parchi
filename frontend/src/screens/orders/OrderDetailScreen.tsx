@@ -46,7 +46,9 @@ export function OrderDetailScreen({ order, onBack }: Props) {
             </View>
             <View style={styles.flex}>
               <Text style={styles.label}>{t('orders.supplier')}</Text>
-              <Text style={styles.supplier}>{order.supplier}</Text>
+              <Text style={styles.supplier} numberOfLines={2}>
+                {order.supplier}
+              </Text>
               <Text style={styles.muted}>{t('orders.via', { channel: order.channel })}</Text>
             </View>
           </View>
@@ -63,9 +65,10 @@ export function OrderDetailScreen({ order, onBack }: Props) {
 
         <View style={styles.table}>
           <View style={styles.headRow}>
-            <Text style={[styles.headCell, styles.colItem]}>{t('orders.colItem')}</Text>
-            <Text style={[styles.headCell, styles.colQty, styles.right]}>{t('orders.colQty')}</Text>
-            <Text style={[styles.headCell, styles.colAmount, styles.right]}>
+            <Text style={[styles.headCell, styles.colItem]} numberOfLines={1}>
+              {t('orders.colItem')}
+            </Text>
+            <Text style={[styles.headCell, styles.right]} numberOfLines={1}>
               {t('orders.colAmount')}
             </Text>
           </View>
@@ -82,13 +85,12 @@ export function OrderDetailScreen({ order, onBack }: Props) {
               <View style={styles.colItem}>
                 <Text style={styles.item}>{line.name}</Text>
                 <Text style={styles.rate}>
+                  <Text style={styles.qty}>{formatQty(line.qty, line.unit)}</Text>
+                  {'  ·  '}
                   {t('orders.perUnit', { price: formatInr(line.rate), unit: line.unit })}
                 </Text>
               </View>
-              <Text style={[styles.qty, styles.colQty, styles.right]}>
-                {formatQty(line.qty, line.unit)}
-              </Text>
-              <Text style={[styles.amount, styles.colAmount, styles.right]}>
+              <Text style={[styles.amount, styles.right]} numberOfLines={1}>
                 {formatInr(line.qty * line.rate)}
               </Text>
             </View>
@@ -107,7 +109,7 @@ export function OrderDetailScreen({ order, onBack }: Props) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.paper },
-  flex: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
   content: { padding: screenPadding, paddingTop: space.lg, gap: space.lg },
   card: {
     backgroundColor: colors.card,
@@ -153,14 +155,12 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: colors.inkSoft,
   },
-  colItem: { flex: 1 },
-  colQty: { width: 76 },
-  colAmount: { width: 84 },
+  colItem: { flex: 1, minWidth: 0 },
   right: { textAlign: 'right' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     borderBottomWidth: 1,
@@ -168,9 +168,9 @@ const styles = StyleSheet.create({
     minHeight: 64,
   },
   item: { fontSize: 16, fontWeight: '600', color: colors.ink },
-  rate: { fontSize: 13, color: colors.inkMuted, marginTop: 2, ...tabularNums },
-  qty: { fontSize: 16, fontWeight: '700', color: colors.ink, ...tabularNums },
-  amount: { fontSize: 16, color: colors.inkSoft, ...tabularNums },
+  rate: { fontSize: 13.5, color: colors.inkMuted, marginTop: 2, ...tabularNums },
+  qty: { fontWeight: '700', color: colors.inkSoft },
+  amount: { fontSize: 16, fontWeight: '700', color: colors.ink, ...tabularNums },
   totalRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -179,5 +179,5 @@ const styles = StyleSheet.create({
     paddingVertical: space.lg,
   },
   totalLabel: { fontSize: 17, fontWeight: '600', color: colors.inkSoft },
-  totalValue: { fontSize: 28, fontWeight: '700', letterSpacing: -0.6, color: colors.ink, ...tabularNums },
+  totalValue: { flexShrink: 1, fontSize: 28, fontWeight: '700', letterSpacing: -0.6, color: colors.ink, ...tabularNums },
 });

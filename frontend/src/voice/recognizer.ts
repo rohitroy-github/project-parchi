@@ -6,6 +6,8 @@
  * module, so it's loaded lazily: when missing, `available` is false and the
  * screen offers typing instead of crashing.
  */
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
 import type { SpeechLocale } from '../i18n';
 
 export type RecognizerError =
@@ -33,6 +35,14 @@ type Module =
   typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule;
 
 function loadModule(): Module | null {
+  // Check before require: a lazy require that throws is reported to the red
+  // error screen by Metro even inside try/catch. Web needs no native module.
+  if (
+    Platform.OS !== 'web' &&
+    !requireOptionalNativeModule('ExpoSpeechRecognition')
+  ) {
+    return null;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     return require('expo-speech-recognition')

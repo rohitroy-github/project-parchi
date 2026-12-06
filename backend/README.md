@@ -58,13 +58,14 @@ Edit `.env` for local development:
   LOCAL_DEV=true
   GOOGLE_GENAI_USE_VERTEXAI=false
   GOOGLE_API_KEY=your-gemini-api-key
-  LIVE_MODEL_ID=gemini-2.5-flash-native-audio-preview-12-2025
-  SPECIALIST_MODEL_ID=gemini-2.5-flash
+  LIVE_MODEL_ID=gemini-3.8-live
+  SPECIALIST_MODEL_ID=gemini-3.6-flash
   MOCK_EXTERNAL_COMMS=true
   USE_VERTEX_SESSIONS=false
   DEFAULT_SHOP_CITY=Kolkata
   ```
-  *(Note: When `gemini-4-live` / `gemini-4-hydrogen` are enabled on your Vertex AI project/region, keep the defaults from `.env.example`.)*
+  `GOOGLE_GENAI_USE_VERTEXAI` must be `false` here: `.env.example` sets it to `true`, and then the API key is ignored.
+  *(The deployed backend uses Vertex AI with `SPECIALIST_MODEL_ID=gemini-4-hydrogen`; see `cloudbuild.yaml`.)*
 
 - **Option B — Local Server Connected to Live GCP (Firestore, BigQuery, GCS, Vertex AI):**
   ```bash

@@ -83,6 +83,12 @@ const flush = () =>
     jest.runAllTimers();
   });
 
+/** A fresh open asks for the language first; tests that start later skip it. */
+async function pickLanguageIfAsked() {
+  const hinglish = screen.queryByTestId('language-hinglish');
+  if (hinglish) await fireEvent.press(hinglish);
+}
+
 afterEach(async () => {
   await act(async () => {
     await setLanguage('hinglish');
@@ -107,7 +113,13 @@ test('sign up, speak an order, hear the reply, confirm it', async () => {
   );
   await flush();
 
-  // Login opens first; the typed email carries over to Sign up.
+  // Language comes first, with nothing preselected.
+  expect(
+    screen.getByRole('header', { name: 'Bhasha · भाषा · Language · ভাষা' }),
+  ).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('language-hinglish'));
+
+  // Then Login; the typed email carries over to Sign up.
   expect(screen.getByRole('header', { name: 'Login karein' })).toBeTruthy();
   await fireEvent.changeText(
     screen.getByTestId('login-email'),
@@ -175,6 +187,7 @@ test('typing works the same as speaking, and "nahi" cancels', async () => {
     />,
   );
   await flush();
+  await pickLanguageIfAsked();
   await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
   for (const [id, v] of [
     ['shopkeeper_name', 'Ramesh Sharma'],
@@ -215,6 +228,7 @@ test('an empty sign-up shows field errors and creates no account', async () => {
     />,
   );
   await flush();
+  await pickLanguageIfAsked();
   await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Account banao' }));
   await flush();
@@ -232,6 +246,7 @@ test('☰ menu: Orders shows the order just confirmed, Inventory opens, back to 
     />,
   );
   await flush();
+  await pickLanguageIfAsked();
   await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
   for (const [id, v] of [
     ['shopkeeper_name', 'Ramesh Sharma'],
@@ -246,7 +261,10 @@ test('☰ menu: Orders shows the order just confirmed, Inventory opens, back to 
   await fireEvent.press(screen.getByRole('button', { name: 'Account banao' }));
   await flush();
 
-  await fireEvent.changeText(screen.getByTestId('type-input'), '10 kilo cheeni order kar do');
+  await fireEvent.changeText(
+    screen.getByTestId('type-input'),
+    '10 kilo cheeni order kar do',
+  );
   await fireEvent.press(screen.getByTestId('type-send'));
   await flush();
   await fireEvent.press(screen.getByRole('button', { name: 'Haan, bhej do' }));
@@ -259,7 +277,9 @@ test('☰ menu: Orders shows the order just confirmed, Inventory opens, back to 
   await flush();
   expect(screen.queryByTestId('menu-drawer')).toBeNull();
   expect(screen.getByRole('header', { name: 'Orders' })).toBeTruthy();
-  expect(screen.getByTestId('order-row-PO-1046')).toHaveTextContent(/Gupta Traders/);
+  expect(screen.getByTestId('order-row-PO-1046')).toHaveTextContent(
+    /Gupta Traders/,
+  );
   expect(screen.getByTestId('order-row-PO-1045')).toBeTruthy();
 
   await fireEvent.press(screen.getByTestId('order-row-PO-1046'));
@@ -278,4 +298,16 @@ test('☰ menu: Orders shows the order just confirmed, Inventory opens, back to 
   await flush();
   expect(screen.queryByRole('header', { name: 'Inventory' })).toBeNull();
   expect(screen.getByTestId('sent-card')).toBeTruthy();
+
+  // ☰ → Bhasha → English: the app switches at once.
+  await fireEvent.press(screen.getByRole('button', { name: 'Menu kholo' }));
+  await fireEvent.press(
+    screen.getByRole('button', { name: 'Bhasha: Hinglish' }),
+  );
+  await fireEvent.press(screen.getByRole('radio', { name: 'English' }));
+  await flush();
+  expect(
+    screen.getByRole('button', { name: 'Language: English' }),
+  ).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Speak/ })).toBeTruthy();
 });

@@ -39,17 +39,17 @@ afterEach(async () => {
   });
 });
 
-test('shows the stock as a table with low items marked', async () => {
+test('shows the stock as a list with low items marked', async () => {
   await renderInventory();
   expect(screen.getByRole('header', { name: 'Inventory' })).toBeTruthy();
   expect(screen.getAllByText(`${SAMPLE_INVENTORY.length} cheezein`).length).toBeGreaterThan(0);
   expect(screen.getByText('Naam')).toBeTruthy();
   expect(screen.getByText('Matra')).toBeTruthy();
-  expect(screen.getByText('Unit')).toBeTruthy();
 
   const rice = screen.getByTestId('inventory-row-rice');
   expect(within(rice).getByText('Chawal / Rice')).toBeTruthy();
   expect(screen.getByTestId('inventory-qty-rice')).toHaveTextContent('120');
+  expect(within(rice).getByText('kg')).toBeTruthy(); // unit sits under the number
   expect(within(rice).queryByText('Kam hai')).toBeNull();
   expect(within(screen.getByTestId('inventory-row-atta')).getByText('Kam hai')).toBeTruthy();
   expect(screen.getByText('2 kam hai')).toBeTruthy();

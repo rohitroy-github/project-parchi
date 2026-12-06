@@ -7,6 +7,9 @@
  *
  * Not set → the in-app mock backend (demo works with no server at all).
  * Expo inlines EXPO_PUBLIC_* at bundle time; restart `npx expo start` after changing it.
+ *
+ * In a browser, a local-network backend address is pointed at the host the page
+ * was opened from (same port), so a Mac whose Wi-Fi IP changes keeps working.
  */
 export interface AppConfig {
   /** true = talk to the in-app mock backend; false = real WebSocket + REST. */
@@ -16,9 +19,30 @@ export interface AppConfig {
   SHOP_ID: string;
 }
 
-const backendUrl = (process.env.EXPO_PUBLIC_BACKEND_URL ?? '')
-  .trim()
-  .replace(/\/+$/, '');
+const LOCAL_HOST =
+  /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+
+/**
+ * Swap a local-network backend host for the page's own host (web only).
+ * Deployed (public) backends and non-web platforms are left as configured.
+ */
+export function resolveBackendUrl(raw: string, pageHost?: string): string {
+  const url = raw.trim().replace(/\/+$/, '');
+  if (!url || !pageHost) return url;
+  const match = url.match(/^(https?:\/\/)([^/:]+)(.*)$/);
+  if (!match || !LOCAL_HOST.test(match[2])) return url;
+  return `${match[1]}${pageHost}${match[3]}`;
+}
+
+const pageHost =
+  typeof window !== 'undefined' && window.location?.hostname
+    ? window.location.hostname
+    : undefined;
+
+const backendUrl = resolveBackendUrl(
+  process.env.EXPO_PUBLIC_BACKEND_URL ?? '',
+  pageHost,
+);
 
 export const config: AppConfig = {
   USE_MOCK: backendUrl === '',

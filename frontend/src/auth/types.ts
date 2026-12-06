@@ -4,6 +4,7 @@
  */
 import type hinglish from '../i18n/hinglish.json';
 import type { AppLanguage } from '../i18n/languages';
+import type { SignUpValues } from './validation';
 
 export type { AppLanguage };
 
@@ -31,6 +32,11 @@ export type AuthResult =
   | { ok: true; user: AuthUser }
   | { ok: false; messageKey: AuthErrorKey };
 
+/** Sign-up that also creates the shop profile in the same step. */
+export type SignUpResult =
+  | { ok: true; user: AuthUser; profile: ShopProfile }
+  | { ok: false; messageKey: AuthErrorKey };
+
 export type VoiceRate = 0.8 | 1.0 | 1.2;
 
 /** Firestore `users/{uid}`. */
@@ -56,6 +62,12 @@ export interface AuthService {
   /** Calls back now with the current user, then on every change. Returns unsubscribe. */
   onAuthChanged(cb: (user: AuthUser | null) => void): () => void;
   signUp(email: string, password: string): Promise<AuthResult>;
+  /**
+   * Backend accounts: create the account and the shop profile in one request
+   * (the backend gives the shop its shop_id). When present, used instead of
+   * signUp + saveProfile.
+   */
+  signUpWithProfile?(values: SignUpValues): Promise<SignUpResult>;
   signIn(email: string, password: string): Promise<AuthResult>;
   signInWithGoogle(): Promise<AuthResult>;
   signOut(): Promise<void>;

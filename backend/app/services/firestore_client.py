@@ -11,6 +11,7 @@ from typing import Any, Iterable
 
 from app.config import Settings, get_logger, get_settings
 from app.schemas.domain import (
+    AuthAccountRecord,
     ConfirmedOrder,
     Invoice,
     KhataCustomer,
@@ -18,6 +19,8 @@ from app.schemas.domain import (
     KhataEntryType,
     OrderDraft,
     SKU,
+    ShopMetadata,
+    ShopProfile,
     SupplierQuote,
 )
 
@@ -50,6 +53,10 @@ class DraftStateError(ValueError):
 
 class DraftExpiredError(DraftStateError):
     """Raised when attempting to confirm an expired order draft."""
+
+
+class EmailAlreadyExistsError(ValueError):
+    """Raised when registering an email that already has an account."""
 
 
 def normalize_hinglish_text(text: str) -> str:
@@ -220,6 +227,9 @@ class _InMemoryShopStore:
     def __init__(self) -> None:
         self.shops: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
         self.khata_entries: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+        self.auth_accounts: dict[str, dict[str, Any]] = {}
+        self.users: dict[str, dict[str, Any]] = {}
+        self.shop_metadata: dict[str, dict[str, Any]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
 
     def lock_for(self, shop_id: str) -> asyncio.Lock:
@@ -389,6 +399,79 @@ class FirestoreClient:
             },
         )
         return SKU.model_validate(updated_data)
+
+    # --- Handwritten notes (parchi photos) ---
+
+    async def save_note(self, shop_id: str, note_id: str, data: dict[str, Any]) -> None:
+        """Store a read handwritten list so it can be added to stock once, later."""
+        record = {**data, "note_id": note_id, "stocked": False}
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                self._memory.collection(shop_id, "notes")[note_id] = record
+            return
+        await self._shop_ref(shop_id).collection("notes").document(note_id).set(record)
+
+    async def get_note(self, shop_id: str, note_id: str) -> dict[str, Any] | None:
+        """A saved handwritten list, or None if there is no such note."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                note = self._memory.collection(shop_id, "notes").get(note_id)
+                return dict(note) if note is not None else None
+        snap = await self._shop_ref(shop_id).collection("notes").document(note_id).get()
+        return snap.to_dict() if snap.exists else None
+
+    async def claim_note_for_stock(self, shop_id: str, note_id: str) -> dict[str, Any] | None:
+        """Atomically mark a note as added to stock.
+
+        Returns the note the first time; None if it was already added (so a repeated
+        tool call never adds the same list twice). Raises DocumentNotFoundError if unknown.
+        """
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                notes = self._memory.collection(shop_id, "notes")
+                if note_id not in notes:
+                    raise DocumentNotFoundError(f"Note '{note_id}' not found in shop '{shop_id}'")
+                if notes[note_id].get("stocked"):
+                    return None
+                notes[note_id] = {
+                    **notes[note_id],
+                    "stocked": True,
+                    "stocked_at": datetime.now(timezone.utc),
+                }
+                return dict(notes[note_id])
+
+        db = self._get_db()
+        doc_ref = self._shop_ref(shop_id).collection("notes").document(note_id)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> dict[str, Any] | None:
+            snap = await doc_ref.get(transaction=txn)
+            if not snap.exists:
+                raise DocumentNotFoundError(f"Note '{note_id}' not found in shop '{shop_id}'")
+            data = snap.to_dict()
+            if data.get("stocked"):
+                return None
+            stocked_at = datetime.now(timezone.utc)
+            txn.update(doc_ref, {"stocked": True, "stocked_at": stocked_at})
+            return {**data, "stocked": True, "stocked_at": stocked_at}
+
+        return await _txn(transaction)
+
+    async def list_notes_stocked_since(
+        self, shop_id: str, since: datetime
+    ) -> list[dict[str, Any]]:
+        """Notes (handwritten lists) added to stock at or after `since`."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                notes = self._memory.collection(shop_id, "notes").values()
+                return [
+                    dict(note)
+                    for note in notes
+                    if note.get("stocked_at") is not None and note["stocked_at"] >= since
+                ]
+        col = self._shop_ref(shop_id).collection("notes")
+        return [snap.to_dict() async for snap in col.where("stocked_at", ">=", since).stream()]
 
     # --- Khata Operations ---
 
@@ -748,3 +831,122 @@ class FirestoreClient:
         col = self._shop_ref(shop_id).collection("orders")
         query = col.where("draft_id", "==", draft_id) if draft_id is not None else col
         return [ConfirmedOrder.model_validate(snap.to_dict()) async for snap in query.stream()]
+
+    async def delete_sku(self, shop_id: str, sku_id: str) -> bool:
+        """Delete an inventory SKU document. Returns True if it existed."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                inv = self._memory.collection(shop_id, "inventory")
+                return inv.pop(sku_id, None) is not None
+
+        doc_ref = self._shop_ref(shop_id).collection("inventory").document(sku_id)
+        snap = await doc_ref.get()
+        if not snap.exists:
+            return False
+        await doc_ref.delete()
+        return True
+
+    # --- Shopkeeper Auth, Profiles & Shop Tenant Metadata ---
+
+    async def create_auth_account_atomic(
+        self,
+        account: AuthAccountRecord,
+        profile: ShopProfile,
+        shop_meta: ShopMetadata,
+    ) -> tuple[AuthAccountRecord, ShopProfile, ShopMetadata]:
+        """Atomically create auth account, users/{uid} profile, and shops/{shop_id} metadata."""
+        email_key = account.email.strip().lower()
+        account_data = account.model_dump(mode="python")
+        profile_data = profile.model_dump(mode="python")
+        shop_data = shop_meta.model_dump(mode="python")
+
+        if self._memory is not None:
+            async with self._memory.lock_for("__auth__"):
+                if email_key in self._memory.auth_accounts:
+                    raise EmailAlreadyExistsError(f"Email '{email_key}' is already registered")
+                self._memory.auth_accounts[email_key] = account_data
+                self._memory.users[account.uid] = profile_data
+                self._memory.shop_metadata[shop_meta.shop_id] = shop_data
+                return account, profile, shop_meta
+
+        db = self._get_db()
+        acc_ref = db.collection("auth_accounts").document(email_key)
+        user_ref = db.collection("users").document(account.uid)
+        shop_ref = db.collection("shops").document(shop_meta.shop_id)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> None:
+            acc_snap = await acc_ref.get(transaction=txn)
+            if acc_snap.exists:
+                raise EmailAlreadyExistsError(f"Email '{email_key}' is already registered")
+            txn.set(acc_ref, account_data)
+            txn.set(user_ref, profile_data)
+            txn.set(shop_ref, shop_data, merge=True)
+
+        await _txn(transaction)
+        return account, profile, shop_meta
+
+    async def get_auth_account_by_email(self, email: str) -> AuthAccountRecord | None:
+        """Fetch credential record by normalized email."""
+        email_key = email.strip().lower()
+        if self._memory is not None:
+            raw = self._memory.auth_accounts.get(email_key)
+            return AuthAccountRecord.model_validate(raw) if raw else None
+
+        snap = await self._get_db().collection("auth_accounts").document(email_key).get()
+        if not snap.exists:
+            return None
+        return AuthAccountRecord.model_validate(snap.to_dict())
+
+    async def get_user_profile(self, uid: str) -> ShopProfile | None:
+        """Fetch users/{uid} ShopProfile."""
+        if self._memory is not None:
+            raw = self._memory.users.get(uid)
+            return ShopProfile.model_validate(raw) if raw else None
+
+        snap = await self._get_db().collection("users").document(uid).get()
+        if not snap.exists:
+            return None
+        return ShopProfile.model_validate(snap.to_dict())
+
+    async def save_user_profile(self, uid: str, profile: ShopProfile) -> ShopProfile:
+        """Persist or update users/{uid} ShopProfile."""
+        data = profile.model_dump(mode="python")
+        if self._memory is not None:
+            async with self._memory.lock_for("__auth__"):
+                self._memory.users[uid] = data
+            return profile
+
+        await self._get_db().collection("users").document(uid).set(data, merge=True)
+        return profile
+
+    async def create_shop_metadata(self, shop_meta: ShopMetadata) -> ShopMetadata:
+        """Create or merge shops/{shop_id} metadata document."""
+        data = shop_meta.model_dump(mode="python")
+        if self._memory is not None:
+            async with self._memory.lock_for("__auth__"):
+                self._memory.shop_metadata[shop_meta.shop_id] = data
+            return shop_meta
+
+        await (
+            self._get_db()
+            .collection("shops")
+            .document(shop_meta.shop_id)
+            .set(data, merge=True)
+        )
+        return shop_meta
+
+    async def get_shop_metadata(self, shop_id: str) -> ShopMetadata | None:
+        """Fetch shops/{shop_id} metadata document."""
+        if self._memory is not None:
+            raw = self._memory.shop_metadata.get(shop_id)
+            return ShopMetadata.model_validate(raw) if raw else None
+
+        snap = await self._get_db().collection("shops").document(shop_id).get()
+        if not snap.exists:
+            return None
+        raw = snap.to_dict() or {}
+        if "shop_id" not in raw:
+            return None
+        return ShopMetadata.model_validate(raw)

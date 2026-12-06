@@ -1,6 +1,7 @@
 /**
- * Inventory (Maal) — the shop's stock as a table (after the gluestack Table):
- * Naam · Matra · Unit. Tap a row to change it; "Naya item jodo" adds one.
+ * Inventory (Maal) — the shop's stock as a list sized for phones: the name on
+ * the left (wraps, never squeezed), the quantity with its unit underneath on the
+ * right. Tap a row to change it; "Naya item jodo" adds one.
  * Items at or below their low mark carry a "Kam hai" badge and are counted
  * in the summary at the top.
  */
@@ -86,11 +87,12 @@ export function InventoryScreen({ onOpenMenu }: Props) {
 
         <View style={styles.table} testID="inventory-table">
           <View style={styles.headRow} accessibilityRole="header">
-            <Text style={[styles.headCell, styles.colName]}>{t('inventory.colName')}</Text>
-            <Text style={[styles.headCell, styles.colQty, styles.right]}>
+            <Text style={[styles.headCell, styles.colName]} numberOfLines={1}>
+              {t('inventory.colName')}
+            </Text>
+            <Text style={[styles.headCell, styles.right]} numberOfLines={1}>
               {t('inventory.colQty')}
             </Text>
-            <Text style={[styles.headCell, styles.colUnit]}>{t('inventory.colUnit')}</Text>
             <View style={styles.colEdit} />
           </View>
 
@@ -122,7 +124,7 @@ export function InventoryScreen({ onOpenMenu }: Props) {
                   testID={`inventory-row-${item.id}`}
                 >
                   <View style={styles.colName}>
-                    <Text style={styles.name} numberOfLines={2}>
+                    <Text style={styles.name} numberOfLines={3}>
                       {item.name}
                     </Text>
                     {low ? (
@@ -132,12 +134,18 @@ export function InventoryScreen({ onOpenMenu }: Props) {
                       </View>
                     ) : null}
                   </View>
-                  <Text style={[styles.qty, styles.colQty, styles.right]} testID={`inventory-qty-${item.id}`}>
-                    {formatQty(item.qty, '').trim()}
-                  </Text>
-                  <Text style={[styles.unit, styles.colUnit]} numberOfLines={1}>
-                    {unitLabel(item.unit)}
-                  </Text>
+                  <View style={styles.colQty}>
+                    <Text
+                      style={[styles.qty, low ? styles.qtyLow : null]}
+                      numberOfLines={1}
+                      testID={`inventory-qty-${item.id}`}
+                    >
+                      {formatQty(item.qty, '').trim()}
+                    </Text>
+                    <Text style={styles.unit} numberOfLines={1}>
+                      {unitLabel(item.unit)}
+                    </Text>
+                  </View>
                   <View style={styles.colEdit}>
                     <Icon name="pencil" size={16} color={colors.inkMuted} />
                   </View>
@@ -206,7 +214,7 @@ const styles = StyleSheet.create({
   headRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     backgroundColor: colors.bubble,
@@ -218,16 +226,15 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     color: colors.inkSoft,
   },
-  colName: { flex: 1, gap: 4 },
-  colQty: { width: 64 },
-  colUnit: { width: 58 },
+  colName: { flex: 1, minWidth: 0, gap: 4 },
+  colQty: { minWidth: 56, maxWidth: '40%', alignItems: 'flex-end' },
   colEdit: { width: 18, alignItems: 'flex-end' },
   right: { textAlign: 'right' },
   row: {
     minHeight: 64,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     borderBottomWidth: 1,
@@ -236,8 +243,9 @@ const styles = StyleSheet.create({
   rowLast: { borderBottomWidth: 0 },
   rowPressed: { backgroundColor: colors.paper },
   name: { fontSize: 16, fontWeight: '600', color: colors.ink },
-  qty: { fontSize: 17, fontWeight: '700', color: colors.ink, ...tabularNums },
-  unit: { fontSize: 15, color: colors.inkSoft },
+  qty: { fontSize: 18, fontWeight: '700', color: colors.ink, ...tabularNums },
+  qtyLow: { color: colors.marigoldDeep },
+  unit: { fontSize: 13, color: colors.inkMuted },
   lowBadge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',

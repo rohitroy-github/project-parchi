@@ -9,6 +9,8 @@ import type {
   OrderConfirmResponse,
   OrderDraft,
   ServerMessage,
+  SKU,
+  SkuUnit,
 } from '../protocol';
 import {
   createEmitter,
@@ -58,6 +60,28 @@ function sentReply(draft: OrderDraft): string {
     : who;
 }
 
+/** A mock stock row as the backend's SKU. */
+function toSku(row: (typeof INITIAL_STOCK)[number]): SKU {
+  return {
+    sku_id: row.sku_id,
+    name: row.name,
+    aliases: [],
+    unit: (['kg', 'L', 'packet', 'piece'].includes(row.unit)
+      ? row.unit
+      : 'piece') as SkuUnit,
+    pack_size: 1,
+    current_qty: row.current_qty,
+    reorder_threshold: row.reorder_threshold,
+    avg_daily_burn: row.avg_daily_burn,
+    days_left:
+      row.avg_daily_burn > 0 ? row.current_qty / row.avg_daily_burn : 0,
+    last_cost_price: 0,
+    last_supplier_id: '',
+    last_supplier_name: '',
+    updated_at: new Date().toISOString(),
+  };
+}
+
 export function createMockBackend(options: MockBackendOptions = {}): Backend {
   const stepMs = options.stepMs ?? 700;
   const messages = createEmitter<ServerMessage>();
@@ -68,6 +92,12 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   let draftCounter = 0;
   let draft: OrderDraft | null = null;
   const confirmed = new Map<string, ConfirmedOrder[]>();
+  // The demo note's stocked lines; each note is added to stock once.
+  const NOTE_STOCK: [skuId: string, qty: number][] = [
+    ['atta_5kg', 2],
+    ['cheeni_1kg', 5],
+  ];
+  const stockedNotes = new Set<string>();
 
   const emit = (message: ServerMessage) => messages.emit(message);
 
@@ -411,6 +441,93 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
         festival_banner: FESTIVAL_BANNER,
         alerts: buildAlerts(stock),
       }),
+      getInventory: async () => {
+        const items = stock.map(toSku);
+        return { shop_id: SHOP_ID, items, total_count: items.length };
+      },
+      createSku: async body => {
+        const row = {
+          sku_id: body.sku_id || `sku_${stock.length + 1}_${Date.now().toString(36)}`,
+          name: body.name,
+          current_qty: body.current_qty ?? 0,
+          unit: body.unit ?? 'packet',
+          reorder_threshold: body.reorder_threshold ?? 0,
+          avg_daily_burn: body.avg_daily_burn ?? 1,
+        };
+        stock = [...stock, row];
+        return toSku(row);
+      },
+      updateSku: async (skuId, changes) => {
+        const row = stock.find(r => r.sku_id === skuId);
+        if (!row) throw new Error('SKU_NOT_FOUND');
+        Object.assign(row, changes);
+        return toSku(row);
+      },
+      deleteSku: async skuId => {
+        stock = stock.filter(r => r.sku_id !== skuId);
+      },
+      listOrders: async () => {
+        const orders = [...confirmed.values()]
+          .flat()
+          .sort((a, b) => b.created_at.localeCompare(a.created_at));
+        return { shop_id: SHOP_ID, orders, total_count: orders.length };
+      },
+      // No OCR offline: every photo "says" the same short list.
+      readNote: async () => {
+        await new Promise(resolve => setTimeout(resolve, stepMs));
+        const line = (
+          item: string,
+          qty: number,
+          skuId: string | null,
+          skuQty: number | null,
+        ) => {
+          const row = stock.find(r => r.sku_id === skuId);
+          return {
+            item,
+            qty,
+            unit: 'kg',
+            sku_id: row?.sku_id ?? null,
+            sku_name: row?.name ?? null,
+            current_qty: row?.current_qty ?? null,
+            sku_unit: row?.unit ?? null,
+            sku_qty: row ? skuQty : null,
+          };
+        };
+        return {
+          note_id: 'note_demo1',
+          items: [
+            line('atta', 10, 'atta_5kg', 2), // 2 packets of 5 kg
+            line('cheeni', 5, 'cheeni_1kg', 5),
+            line('maida', 100, null, null),
+          ],
+          unmatched_items: ['maida'],
+        };
+      },
+      stockNote: async noteId => {
+        await new Promise(resolve => setTimeout(resolve, stepMs));
+        if (noteId !== 'note_demo1') throw new Error('NOTE_NOT_FOUND');
+        if (stockedNotes.has(noteId)) {
+          return { note_id: noteId, already_added: true, items: [], skipped: [] };
+        }
+        stockedNotes.add(noteId);
+        const items = NOTE_STOCK.flatMap(([skuId, qty]) => {
+          const row = stock.find(r => r.sku_id === skuId);
+          if (!row) return [];
+          row.current_qty += qty;
+          const sku = toSku(row);
+          return [
+            {
+              sku_id: sku.sku_id,
+              name: sku.name,
+              qty_delta: qty,
+              current_qty: sku.current_qty,
+              unit: sku.unit,
+              days_left: sku.days_left,
+            },
+          ];
+        });
+        return { note_id: noteId, already_added: false, items, skipped: ['maida'] };
+      },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {
           throw new Error('DRAFT_NOT_FOUND');

@@ -5,9 +5,24 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.domain import Alert, ConfirmedOrder, Invoice, OrderDraftStatus, SKU
+from app.schemas.domain import (
+    Alert,
+    AppLanguage,
+    AuthUser,
+    ConfirmedOrder,
+    Invoice,
+    OrderDraftStatus,
+    SKU,
+    SKUUnit,
+    ShopMetadata,
+    ShopProfile,
+    VoiceRate,
+    normalize_email,
+    normalize_gstin,
+    normalize_indian_phone,
+)
 
 UIEventType = Literal[
     "ORDER_DRAFT_CREATED",
@@ -185,6 +200,51 @@ class BillScanResponse(BaseModel):
     unmatched_items: list[str] = Field(default_factory=list)
 
 
+class NoteItem(BaseModel):
+    """One handwritten line, matched to a shop SKU when possible."""
+
+    item: str
+    qty: float
+    unit: str = ""
+    sku_id: str | None = None
+    sku_name: str | None = None
+    current_qty: float | None = None
+    sku_unit: str | None = None
+    # The written amount in the SKU's own unit (10 kg atta → 2 packets of 5 kg), when known.
+    sku_qty: float | None = None
+
+
+class NoteReadResponse(BaseModel):
+    """Response from POST /api/v1/shops/{shop_id}/notes/read (nothing is changed)."""
+
+    note_id: str
+    items: list[NoteItem] = Field(default_factory=list)
+    unmatched_items: list[str] = Field(default_factory=list)
+
+
+class NoteStockedItem(BaseModel):
+    """One item a note added to stock."""
+
+    sku_id: str
+    name: str
+    qty_delta: float
+    current_qty: float
+    unit: str
+    days_left: float
+
+
+class NoteStockResponse(BaseModel):
+    """Response from POST /api/v1/shops/{shop_id}/notes/{note_id}/stock.
+
+    A note is added once: asking again returns already_added=True and changes nothing.
+    """
+
+    note_id: str
+    already_added: bool = False
+    items: list[NoteStockedItem] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+
+
 # --- Pub/Sub Envelope & Domain Event Models ---
 
 
@@ -216,3 +276,177 @@ class ParchiEvent(BaseModel):
     shop_id: str
     payload: dict[str, Any] = Field(default_factory=dict)
     timestamp: datetime = Field(default_factory=_utc_now)
+
+
+# --- Shopkeeper Auth & Shop Onboarding Models ---
+
+
+class SignUpRequest(BaseModel):
+    """Payload matching frontend SignUpInput / SignUpValues."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shopkeeper_name: str = Field(min_length=2, max_length=60)
+    shop_name: str = Field(min_length=2, max_length=80)
+    phone: str
+    email: str
+    password: str = Field(min_length=6)
+    gst_no: str | None = None
+    city: str = Field(min_length=2, max_length=60)
+    preferred_language: AppLanguage = "hinglish"
+    voice_rate: VoiceRate = 1.0
+    seed_starter_inventory: bool = True
+
+    @field_validator("shopkeeper_name", "shop_name", "city")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("validation.required")
+        return cleaned
+
+    @field_validator("phone")
+    @classmethod
+    def _validate_phone(cls, value: str) -> str:
+        return normalize_indian_phone(value)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+    @field_validator("gst_no")
+    @classmethod
+    def _validate_gst(cls, value: str | None) -> str | None:
+        return normalize_gstin(value)
+
+
+class LoginRequest(BaseModel):
+    """Payload matching frontend LoginInput."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    email: str
+    password: str = Field(min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+
+class AuthSessionResponse(BaseModel):
+    """Auth response returning frontend AuthUser, ShopProfile (with shop_id), and JWT-like token."""
+
+    ok: Literal[True] = True
+    user: AuthUser
+    profile: ShopProfile
+    shop_id: str
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+
+
+class ProfileUpdateRequest(BaseModel):
+    """Partial or full update to ShopProfile (language, voice_rate, shop info)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shopkeeper_name: str | None = Field(default=None, min_length=2, max_length=60)
+    shop_name: str | None = Field(default=None, min_length=2, max_length=80)
+    phone: str | None = None
+    gst_no: str | None = None
+    city: str | None = Field(default=None, min_length=2, max_length=60)
+    preferred_language: AppLanguage | None = None
+    voice_rate: VoiceRate | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _validate_phone(cls, value: str | None) -> str | None:
+        return None if value is None else normalize_indian_phone(value)
+
+    @field_validator("gst_no")
+    @classmethod
+    def _validate_gst(cls, value: str | None) -> str | None:
+        return normalize_gstin(value)
+
+
+class CreateShopRequest(BaseModel):
+    """Create a new shop tenant with an auto-generated or explicit shop_id."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    shopkeeper_name: str = Field(min_length=2, max_length=60)
+    shop_name: str = Field(min_length=2, max_length=80)
+    phone: str
+    email: str
+    gst_no: str | None = None
+    city: str = Field(min_length=2, max_length=60)
+    preferred_language: AppLanguage = "hinglish"
+    owner_uid: str | None = None
+    shop_id: str | None = None
+    seed_starter_inventory: bool = True
+
+    @field_validator("phone")
+    @classmethod
+    def _validate_phone(cls, value: str) -> str:
+        return normalize_indian_phone(value)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+    @field_validator("gst_no")
+    @classmethod
+    def _validate_gst(cls, value: str | None) -> str | None:
+        return normalize_gstin(value)
+
+
+class ShopResponse(BaseModel):
+    """Shop tenant metadata returned by POST/GET /api/v1/shops."""
+
+    shop: ShopMetadata
+    seeded_skus: int = 0
+
+
+class SKUCreateRequest(BaseModel):
+    """Create a new SKU under shops/{shop_id}/inventory."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sku_id: str | None = None
+    name: str = Field(min_length=1, max_length=120)
+    aliases: list[str] = Field(default_factory=list)
+    unit: SKUUnit = "packet"
+    pack_size: float = Field(default=1.0, gt=0)
+    current_qty: float = Field(default=0.0, ge=0)
+    reorder_threshold: float = Field(default=0.0, ge=0)
+    avg_daily_burn: float = Field(default=1.0, ge=0)
+    last_cost_price: float = Field(default=0.0, ge=0)
+    last_supplier_id: str = ""
+    last_supplier_name: str = ""
+
+
+class SKUUpdateRequest(BaseModel):
+    """Update fields on an existing SKU under shops/{shop_id}/inventory/{sku_id}."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    aliases: list[str] | None = None
+    unit: SKUUnit | None = None
+    pack_size: float | None = Field(default=None, gt=0)
+    current_qty: float | None = Field(default=None, ge=0)
+    reorder_threshold: float | None = Field(default=None, ge=0)
+    avg_daily_burn: float | None = Field(default=None, ge=0)
+    last_cost_price: float | None = Field(default=None, ge=0)
+    last_supplier_id: str | None = None
+    last_supplier_name: str | None = None
+
+
+class OrdersListResponse(BaseModel):
+    """Confirmed purchase order history for a shop."""
+
+    shop_id: str
+    orders: list[ConfirmedOrder] = Field(default_factory=list)
+    total_count: int = 0

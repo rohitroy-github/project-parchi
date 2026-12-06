@@ -17,10 +17,12 @@ npm run lint
 - **No backend set** → the in-app mock answers (shows "Demo mode"). The whole flow works.
 - **Real backend** → create `.env.local` (git ignores it) and restart `npx expo start`:
   ```
-  EXPO_PUBLIC_BACKEND_URL=http://<Mac's Wi-Fi IP>:8080
+  EXPO_PUBLIC_BACKEND_URL=https://parchi-backend-159267658275.asia-south1.run.app
   ```
-  The backend must listen on the network (`--host 0.0.0.0`) and have `GOOGLE_API_KEY` set, or the voice socket closes.
-  A deployed backend URL (`https://…`) works the same way.
+  That's the deployed backend. For your own backend on your laptop, use `http://<laptop's Wi-Fi IP>:<port>`
+  (or `http://localhost:<port>` in the browser). It must listen on the network (`--host 0.0.0.0`) and have a
+  Gemini key set; see the [top-level README](../README.md) for the exact `backend/.env`.
+- Run `npm install` after every pull: new packages get added (e.g. `expo-image-picker` for list photos).
 
 ## Speaking (speech-to-text)
 
@@ -34,11 +36,12 @@ Build an installable APK in Expo's cloud (no Android Studio needed). The project
 Expo account `aditijaiswal189` (project `parchi`):
 
 ```bash
-EAS_NO_VCS=1 npx eas-cli@latest build -p android --profile preview
+cd frontend
+npx eas-cli@latest build -p android --profile preview
 ```
 
-`EAS_NO_VCS=1` because this folder isn't a git repository; `.easignore` (a copy of `.gitignore`) decides
-what gets uploaded. Builds and download links: https://expo.dev/accounts/aditijaiswal189/projects/parchi/builds
+EAS uploads the files git tracks, so commit what should be in the build first.
+Builds and download links: https://expo.dev/accounts/aditijaiswal189/projects/parchi/builds
 
 The backend URL is baked in at build time. No `EXPO_PUBLIC_BACKEND_URL` = the in-app mock ("Demo mode").
 For the real backend, add it under `build.preview.env` in [`eas.json`](eas.json) before building

@@ -1,7 +1,8 @@
 /**
  * MenuDrawer — after the gluestack Drawer: a panel slides in from the left
  * over a dimmed backdrop. Tap the backdrop, ✕ or the phone's back button to
- * close. Lists the app's pages (Bolo · Inventory · Orders) and Log out.
+ * close. Lists the app's pages (Bolo · Inventory · Orders), the language
+ * switch and Log out.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -22,8 +23,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import type { AppLanguage } from '../i18n/languages';
 import { colors, overlay, radius, space, touch } from '../theme';
 import { Icon, type IconName } from './Icon';
+import { LanguageDropdown } from './LanguageDropdown';
 
 export type MenuPage = 'home' | 'inventory' | 'orders';
 
@@ -40,6 +43,8 @@ type Props = {
   open: boolean;
   current: MenuPage;
   shopName: string;
+  language: AppLanguage;
+  onLanguageChange(lang: AppLanguage): void;
   onNavigate(page: MenuPage): void;
   onClose(): void;
   onLogout(): void;
@@ -49,6 +54,8 @@ export function MenuDrawer({
   open,
   current,
   shopName,
+  language,
+  onLanguageChange,
   onNavigate,
   onClose,
   onLogout,
@@ -183,6 +190,8 @@ export function MenuDrawer({
               );
             })}
           </View>
+
+          <LanguageDropdown value={language} onChange={onLanguageChange} />
 
           <Pressable
             onPress={onLogout}

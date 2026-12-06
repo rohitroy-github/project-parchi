@@ -47,12 +47,15 @@ export type SessionAction =
   | { type: 'user_text'; text: string }
   | { type: 'server'; message: ServerMessage }
   | { type: 'order_confirmed'; response: OrderConfirmResponse }
-  | { type: 'draft_cancelled'; draftId: string };
+  | { type: 'draft_cancelled'; draftId: string }
+  | { type: 'stock_changed' };
 
 /**
  * Merge a transcript chunk into the open bubble of the same role.
- * Works whether the server sends cumulative text or deltas; a final
- * message always replaces the bubble text with the full sentence.
+ * Works whether the server sends cumulative text or deltas. A final message
+ * replaces the bubble text with the full sentence — unless it is shorter than
+ * what already streamed in (Gemini Live sometimes cuts the final transcript off
+ * mid-sentence), then the streamed text stays.
  */
 function applyTranscript(
   state: SessionState,
@@ -62,8 +65,13 @@ function applyTranscript(
 ): SessionState {
   const last = state.bubbles[state.bubbles.length - 1];
   if (last && last.role === role && !last.final) {
-    const merged =
-      isFinal || text.startsWith(last.text) ? text : last.text + text;
+    const merged = isFinal
+      ? text.length >= last.text.length
+        ? text
+        : last.text
+      : text.startsWith(last.text)
+      ? text
+      : last.text + text;
     const updated: Bubble = { ...last, text: merged, final: isFinal };
     return { ...state, bubbles: [...state.bubbles.slice(0, -1), updated] };
   }
@@ -176,5 +184,8 @@ export function sessionReducer(
         ...state,
         draft: state.draft?.draft_id === action.draftId ? null : state.draft,
       };
+    case 'stock_changed':
+      // A REST write (e.g. adding a note to stock) changed stock: refetch it.
+      return { ...state, stockVersion: state.stockVersion + 1 };
   }
 }

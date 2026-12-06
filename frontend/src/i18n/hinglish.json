@@ -193,5 +193,26 @@
     "colAmount": "Rakam",
     "total": "Kul",
     "perUnit": "{{price}}/{{unit}}"
+  },
+  "note": {
+    "camera": "Parchi ki photo",
+    "sourceTitle": "Likhi hui parchi dikhao",
+    "takePhoto": "Photo khincho",
+    "fromGallery": "Gallery se chuno",
+    "reading": "Parchi padh raha hoon…",
+    "title": "Parchi mein likha hai",
+    "inStock": "Stock mein: {{qty}}",
+    "notInStock": "Stock mein nahi hai",
+    "restock": "Stock mein jodo",
+    "order": "Best price pe order",
+    "stocked": "Stock mein jud gaya ✓",
+    "alreadyAdded": "Ye parchi pehle hi stock mein jud chuki hai",
+    "nowInStock": "Ab stock mein: {{qty}}",
+    "skipped": "Nahi joda (dukaan mein nahi rakhte): {{list}}",
+    "addFailed": "Stock mein jod nahi paaye. Phir se koshish kariye.",
+    "orderAsk": "Parchi ka ye saman best price wale trader se order karo: {{list}}",
+    "empty": "Is photo mein koi saman nahi mila. Saaf photo lijiye.",
+    "error": "Photo padh nahi paaye. Phir se koshish kariye.",
+    "permission": "Camera ki permission chahiye"
   }
 }

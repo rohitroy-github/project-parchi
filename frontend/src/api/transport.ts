@@ -1,9 +1,16 @@
 import type {
   AlertsResponse,
   HealthResponse,
+  InventoryResponse,
+  NoteReadResponse,
+  NoteStockResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
+  OrdersListResponse,
   ServerMessage,
+  SKU,
+  SKUCreateRequest,
+  SKUUpdateRequest,
 } from './protocol';
 
 export type ConnectionStatus =
@@ -27,6 +34,18 @@ export interface VoiceTransport {
 export interface RestApi {
   health(): Promise<HealthResponse>;
   getAlerts(): Promise<AlertsResponse>;
+  getInventory(): Promise<InventoryResponse>;
+  createSku(sku: SKUCreateRequest): Promise<SKU>;
+  updateSku(skuId: string, changes: SKUUpdateRequest): Promise<SKU>;
+  deleteSku(skuId: string): Promise<void>;
+  listOrders(): Promise<OrdersListResponse>;
+  /** Read a photo of a handwritten list; nothing in the shop changes. */
+  readNote(photo: {
+    base64: string;
+    mimeType: string;
+  }): Promise<NoteReadResponse>;
+  /** Add a read list to stock: only items the shop stocks, and only once. */
+  stockNote(noteId: string): Promise<NoteStockResponse>;
   confirmOrder(draftId: string): Promise<OrderConfirmResponse>;
   cancelOrder(draftId: string): Promise<OrderCancelResponse>;
 }

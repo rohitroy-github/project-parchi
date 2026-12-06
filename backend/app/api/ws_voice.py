@@ -247,7 +247,8 @@ async def _downstream_loop(
 
             if getattr(event, "turn_complete", False):
                 await _send(WSOutboundTurnComplete().model_dump(mode="json"))
-                ttfa_timer.reset()
+                if ttfa_timer.has_emitted_audio:
+                    ttfa_timer.reset()
     except WebSocketDisconnect:
         logger.info(
             "WebSocket disconnected while streaming downstream events",

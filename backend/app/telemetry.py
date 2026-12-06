@@ -131,6 +131,11 @@ class TTFATimer:
         self._first_audio_emitted = True
         return elapsed_ms
 
+    @property
+    def has_emitted_audio(self) -> bool:
+        """Return whether first audio has been emitted for the active turn."""
+        return self._first_audio_emitted
+
     def reset(self) -> None:
         """Reset timer state between turns or interruptions."""
         self._speech_end_ns = None

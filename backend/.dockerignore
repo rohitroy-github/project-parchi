@@ -31,7 +31,8 @@ htmlcov/
 *.key
 *.log
 
-# Documentation & local browser test harness
+# Documentation, frontend folder & local browser test harness
 docs/
+frontend/
 README.md
 scripts/test_voice_client.html

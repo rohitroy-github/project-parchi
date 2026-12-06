@@ -65,6 +65,58 @@ export interface ConfirmedOrder {
 }
 
 // ---------- Stock ----------
+export type SkuUnit = 'kg' | 'L' | 'packet' | 'piece';
+
+/** domain.py SKU (shops/{shop_id}/inventory/{sku_id}). */
+export interface SKU {
+  sku_id: string;
+  name: string;
+  aliases: string[];
+  unit: SkuUnit;
+  pack_size: number;
+  current_qty: number;
+  reorder_threshold: number;
+  avg_daily_burn: number;
+  days_left: number;
+  last_cost_price: number;
+  last_supplier_id: string;
+  last_supplier_name: string;
+  updated_at: string;
+}
+
+/** POST /inventory body; the backend makes the sku_id when it's left out. */
+export interface SKUCreateRequest {
+  sku_id?: string | null;
+  name: string;
+  aliases?: string[];
+  unit?: SkuUnit;
+  pack_size?: number;
+  current_qty?: number;
+  reorder_threshold?: number;
+  avg_daily_burn?: number;
+}
+
+/** PUT /inventory/{sku_id} body: only the fields being changed. */
+export type SKUUpdateRequest = Partial<
+  Pick<
+    SKU,
+    | 'name'
+    | 'aliases'
+    | 'unit'
+    | 'pack_size'
+    | 'current_qty'
+    | 'reorder_threshold'
+    | 'avg_daily_burn'
+  >
+>;
+
+/** GET /orders: confirmed orders, newest first. */
+export interface OrdersListResponse {
+  shop_id: string;
+  orders: ConfirmedOrder[];
+  total_count: number;
+}
+
 export interface Alert {
   sku_id: string;
   name: string;
@@ -147,6 +199,55 @@ export interface AlertsResponse {
   shop_id: string;
   festival_banner: string | null;
   alerts: Alert[];
+}
+
+export interface InventoryResponse {
+  shop_id: string;
+  items: SKU[];
+  total_count: number;
+}
+
+/** One line of a handwritten list, matched to a SKU when the shop stocks it. */
+export interface NoteItem {
+  item: string;
+  /** 0 when no number was written. */
+  qty: number;
+  unit: string;
+  sku_id: string | null;
+  sku_name: string | null;
+  current_qty: number | null;
+  sku_unit: string | null;
+  /** The written amount in the SKU's unit (10 kg atta → 2 packets of 5 kg). */
+  sku_qty: number | null;
+}
+
+/** POST /notes/read — what the photo says; nothing is changed yet. */
+export interface NoteReadResponse {
+  /** Pass to the agent so "add to stock" applies this list exactly once. */
+  note_id: string;
+  items: NoteItem[];
+  unmatched_items: string[];
+}
+
+/** One item a note added to stock. */
+export interface NoteStockedItem {
+  sku_id: string;
+  name: string;
+  qty_delta: number;
+  current_qty: number;
+  unit: string;
+  days_left: number;
+}
+
+/**
+ * POST /notes/{note_id}/stock: a note is added once; asking again returns
+ * already_added with no items and changes nothing.
+ */
+export interface NoteStockResponse {
+  note_id: string;
+  already_added: boolean;
+  items: NoteStockedItem[];
+  skipped: string[];
 }
 
 export interface OrderConfirmResponse {

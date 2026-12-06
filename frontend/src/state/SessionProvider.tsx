@@ -8,10 +8,12 @@ import React, {
 } from 'react';
 import { createBackend, type Backend } from '../api';
 import type {
+  NoteStockResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
 } from '../api/protocol';
 import { createNoopAudio, type AudioIO } from '../audio/audio';
+import { createLiveAudio } from '../audio/liveAudio';
 import { config } from '../config';
 import {
   initialSessionState,
@@ -25,6 +27,8 @@ export interface SessionActions {
   stopMic(): void;
   confirmDraft(draftId: string): Promise<OrderConfirmResponse>;
   cancelDraft(draftId: string): Promise<OrderCancelResponse>;
+  /** Add a read handwritten list to stock (once), then refresh the stock. */
+  stockNote(noteId: string): Promise<NoteStockResponse>;
   runDemo?: () => void;
 }
 
@@ -42,20 +46,28 @@ interface Props {
   /** Tests inject a backend; the app builds one from config. */
   backend?: Backend;
   audio?: AudioIO;
+  /** The signed-in shopkeeper's shop; the demo shop when left out. */
+  shopId?: string;
 }
 
 export function SessionProvider({
   children,
   backend: injectedBackend,
   audio: injectedAudio,
+  shopId,
 }: Props) {
   const backend = useMemo(
-    () => injectedBackend ?? createBackend(config),
-    [injectedBackend],
+    () => injectedBackend ?? createBackend(config, shopId),
+    [injectedBackend, shopId],
   );
+  // Live backend → stream the mic and play Gemini's voice when the platform can;
+  // the mock backend has no audio to play, so it keeps the no-op version.
   const audio = useMemo(
-    () => injectedAudio ?? createNoopAudio(),
-    [injectedAudio],
+    () =>
+      injectedAudio ??
+      (backend.mode === 'live' ? createLiveAudio() : null) ??
+      createNoopAudio(),
+    [injectedAudio, backend],
   );
   const [state, dispatch] = useReducer(sessionReducer, initialSessionState);
 
@@ -101,6 +113,11 @@ export function SessionProvider({
         dispatch({ type: 'draft_cancelled', draftId });
         return response;
       },
+      stockNote: async noteId => {
+        const response = await backend.rest.stockNote(noteId);
+        if (response.items.length > 0) dispatch({ type: 'stock_changed' });
+        return response;
+      },
       runDemo: backend.runDemo,
     }),
     [backend, audio],
@@ -113,6 +130,11 @@ export function SessionProvider({
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
   );
+}
+
+/** For providers that also work without a session (tests, mock-only screens). */
+export function useOptionalSession(): SessionContextValue | null {
+  return useContext(SessionContext);
 }
 
 export function useSession(): SessionContextValue {

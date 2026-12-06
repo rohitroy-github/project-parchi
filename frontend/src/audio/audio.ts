@@ -1,9 +1,10 @@
 /**
  * Microphone + speaker interface.
  *
- * The real version (react-native-live-audio-stream for 16 kHz mic chunks,
- * react-native-audio-api for 24 kHz playback) comes once the Android build
- * works. Until then the no-op version keeps the rest of the app honest.
+ * Real versions: liveAudio.ts (phone, react-native-audio-api, needs a
+ * development build) and liveAudio.web.ts (browser). The no-op version is
+ * used with the mock backend and in Expo Go, where the app falls back to
+ * phone speech-to-text and text-to-speech.
  */
 export interface AudioIO {
   readonly available: boolean;

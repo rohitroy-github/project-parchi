@@ -27,12 +27,17 @@ class Settings(BaseSettings):
     # GCP & Vertex AI
     GCP_PROJECT_ID: str = Field(default="parchi-kirana-dev")
     GCP_REGION: str = Field(default="asia-south1")
+    VERTEX_SPECIALIST_LOCATION: str = Field(default="global")
     GOOGLE_GENAI_USE_VERTEXAI: bool = Field(default=True)
     GOOGLE_API_KEY: str | None = Field(default=None)
 
     # Gemini Models (never hardcode in agent files)
     LIVE_MODEL_ID: str = Field(default="gemini-4-live")
     SPECIALIST_MODEL_ID: str = Field(default="gemini-4-hydrogen")
+    # Reading a handwritten list: each model gets NOTE_READ_TIMEOUT_S, then the
+    # lighter fallback is tried, so a busy model never leaves the app spinning.
+    NOTE_FALLBACK_MODEL_ID: str = Field(default="gemini-3.5-flash-lite")
+    NOTE_READ_TIMEOUT_S: float = Field(default=12.0, gt=0)
 
     # Data Stores & Messaging
     FIRESTORE_DATABASE: str = Field(default="(default)")
@@ -53,6 +58,8 @@ class Settings(BaseSettings):
     LOCAL_DEV: bool = Field(default=False)
     DEFAULT_SHOP_CITY: str = Field(default="Kolkata")
     LOG_LEVEL: str = Field(default="INFO")
+    AUTH_SECRET_KEY: str = Field(default="parchi-dev-auth-secret-change-in-prod")
+    AUTH_TOKEN_TTL_SECONDS: int = Field(default=604800)
 
     # Optional External Comms Credentials (used when MOCK_EXTERNAL_COMMS=False)
     WHATSAPP_PHONE_NUMBER_ID: str | None = Field(default=None)
@@ -143,5 +150,28 @@ def sync_genai_environment(settings: Settings | None = None) -> None:
     if cfg.GOOGLE_GENAI_USE_VERTEXAI:
         os.environ.setdefault("GOOGLE_CLOUD_PROJECT", cfg.GCP_PROJECT_ID)
         os.environ.setdefault("GOOGLE_CLOUD_LOCATION", cfg.GCP_REGION)
-    if cfg.GOOGLE_API_KEY:
+        if os.environ.get("GOOGLE_API_KEY") in ("", "UNSET"):
+            os.environ.pop("GOOGLE_API_KEY", None)
+    elif cfg.GOOGLE_API_KEY and cfg.GOOGLE_API_KEY != "UNSET":
         os.environ.setdefault("GOOGLE_API_KEY", cfg.GOOGLE_API_KEY)
+
+
+def configure_specialist_model_location(agent: Any, settings: Settings | None = None) -> None:
+    """Bind ADK's cached Gemini client for specialist agents to VERTEX_SPECIALIST_LOCATION."""
+    cfg = settings or get_settings()
+    if not cfg.GOOGLE_GENAI_USE_VERTEXAI:
+        return
+    if cfg.VERTEX_SPECIALIST_LOCATION == cfg.GCP_REGION:
+        return
+    try:
+        from google.adk.models.google_llm import Gemini
+
+        model_name = getattr(agent, "model", None)
+        cache = getattr(agent, "_model_cache", None)
+        if isinstance(model_name, str) and model_name and isinstance(cache, dict):
+            cache[f"model:{model_name}"] = Gemini(
+                model=model_name,
+                client_kwargs={"location": cfg.VERTEX_SPECIALIST_LOCATION},
+            )
+    except Exception:  # pragma: no cover - defensive fallback
+        return None
