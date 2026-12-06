@@ -228,3 +228,34 @@ def test_shop_isolation_inventory_crud_and_orders_history(auth_client: TestClien
     assert orders_resp.status_code == 200
     assert orders_resp.json()["total_count"] == 1
     assert orders_resp.json()["orders"][0]["draft_id"] == staged["draft_id"]
+
+
+def test_new_shop_can_order_with_the_item_keys_gemini_sends(auth_client: TestClient) -> None:
+    """A freshly signed-up shop stages an order whichever key spelling the model uses."""
+    signup_resp = auth_client.post(
+        "/api/v1/auth/signup",
+        json={
+            "shopkeeper_name": "Asha Devi",
+            "shop_name": "Asha General Store",
+            "phone": "9811122233",
+            "email": "asha@example.com",
+            "password": "secret123",
+            "city": "Kolkata",
+        },
+    )
+    assert signup_resp.status_code == 201
+    shop_id = signup_resp.json()["shop_id"]
+
+    portal = auth_client.portal
+    assert portal is not None
+    for items in (
+        # What Gemini tends to send: `item` / `name` and `quantity`.
+        [{"item": "chini", "quantity": 10}, {"name": "sarson tel", "quantity": 5}],
+        # The documented shape.
+        [{"item_query": "chini", "qty": 10}, {"item_query": "sarson tel", "qty": 5}],
+    ):
+        staged = portal.call(stage_best_price_order, shop_id, "sess_new_shop", items)
+        assert staged["status"] == "AWAITING_CONFIRMATION", staged
+        assert staged["unmatched_items"] == []
+        skus = {line["sku_id"] for order in staged["orders"] for line in order["items"]}
+        assert skus == {"cheeni_1kg", "mustard_oil_1l"}
