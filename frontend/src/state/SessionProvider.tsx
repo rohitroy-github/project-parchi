@@ -9,6 +9,7 @@ import React, {
 import { createBackend, type Backend } from '../api';
 import type {
   NoteStockResponse,
+  BillScanResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
 } from '../api/protocol';
@@ -23,12 +24,19 @@ import {
 
 export interface SessionActions {
   sendText(text: string): void;
+  /** Show a reply the app wrote itself (not the agent) in the conversation. */
+  addReply(text: string): void;
   startMic(): Promise<boolean>;
   stopMic(): void;
   confirmDraft(draftId: string): Promise<OrderConfirmResponse>;
   cancelDraft(draftId: string): Promise<OrderCancelResponse>;
   /** Add a read handwritten list to stock (once), then refresh the stock. */
   stockNote(noteId: string): Promise<NoteStockResponse>;
+  /** Scan a supplier bill (the backend adds it to stock), then refresh the stock. */
+  scanBill(photo: {
+    base64: string;
+    mimeType: string;
+  }): Promise<BillScanResponse>;
   runDemo?: () => void;
 }
 
@@ -100,6 +108,7 @@ export function SessionProvider({
         dispatch({ type: 'user_text', text });
         backend.transport.sendText(text);
       },
+      addReply: text => dispatch({ type: 'app_reply', text }),
       startMic: () =>
         audio.startMic(chunk => backend.transport.sendAudio(chunk)),
       stopMic: () => audio.stopMic(),
@@ -116,6 +125,12 @@ export function SessionProvider({
       stockNote: async noteId => {
         const response = await backend.rest.stockNote(noteId);
         if (response.items.length > 0) dispatch({ type: 'stock_changed' });
+        return response;
+      },
+      scanBill: async photo => {
+        const response = await backend.rest.scanBill(photo);
+        if (response.updated_skus.length > 0)
+          dispatch({ type: 'stock_changed' });
         return response;
       },
       runDemo: backend.runDemo,

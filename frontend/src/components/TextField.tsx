@@ -116,6 +116,15 @@ export function TextField({
             accessibilityLabel={label}
             accessibilityHint={error}
             secureTextEntry={secure && hidden}
+            // A shown password is plain text: stop the keyboard capitalising or
+            // correcting it, or sign-up and login would get different passwords.
+            {...(secure
+              ? {
+                  autoCapitalize: 'none',
+                  autoCorrect: false,
+                  spellCheck: false,
+                }
+              : null)}
             placeholderTextColor={colors.faint}
             selectionColor={ACCENT}
             style={[

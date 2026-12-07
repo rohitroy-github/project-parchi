@@ -48,7 +48,9 @@ export type SessionAction =
   | { type: 'server'; message: ServerMessage }
   | { type: 'order_confirmed'; response: OrderConfirmResponse }
   | { type: 'draft_cancelled'; draftId: string }
-  | { type: 'stock_changed' };
+  | { type: 'stock_changed' }
+  /** A reply the app writes itself (e.g. what a list added to stock). */
+  | { type: 'app_reply'; text: string };
 
 /**
  * Merge a transcript chunk into the open bubble of the same role.
@@ -187,5 +189,22 @@ export function sessionReducer(
     case 'stock_changed':
       // A REST write (e.g. adding a note to stock) changed stock: refetch it.
       return { ...state, stockVersion: state.stockVersion + 1 };
+    case 'app_reply': {
+      // Its own finished bubble: never merged into a reply still streaming in.
+      const closed = state.bubbles.map(b =>
+        b.final ? b : { ...b, final: true },
+      );
+      const bubble: Bubble = {
+        id: state.nextBubbleId,
+        role: 'assistant',
+        text: action.text,
+        final: true,
+      };
+      return {
+        ...state,
+        bubbles: [...closed, bubble],
+        nextBubbleId: state.nextBubbleId + 1,
+      };
+    }
   }
 }

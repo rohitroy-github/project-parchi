@@ -159,7 +159,9 @@ function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
   const createSku = jest.fn(async (body: { name: string }) =>
     sku('new_sku', body.name, 0, 0),
   );
-  const updateSku = jest.fn(async (id: string) => stock.items.find(i => i.sku_id === id)!);
+  const updateSku = jest.fn(
+    async (id: string) => stock.items.find(i => i.sku_id === id)!,
+  );
   const deleteSku = jest.fn(async () => {});
   const listOrders = jest.fn(async () => ({
     shop_id: 'shop_demo_01',
@@ -190,6 +192,7 @@ function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
       }),
       readNote: jest.fn(),
       stockNote: jest.fn(),
+      scanBill: jest.fn(),
       getInventory,
       createSku,
       updateSku,
@@ -272,10 +275,22 @@ async function signUp() {
   const hinglish = screen.queryByTestId('language-hinglish'); // fresh open asks first
   if (hinglish) await fireEvent.press(hinglish);
   await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
-  await fireEvent.changeText(screen.getByTestId('signup-email'), 'r@example.com');
-  await fireEvent.changeText(screen.getByTestId('signup-shopkeeper_name'), 'Ramesh Sharma');
-  await fireEvent.changeText(screen.getByTestId('signup-shop_name'), 'Sharma Kirana Store');
-  await fireEvent.changeText(screen.getByTestId('signup-phone'), '+91 98765 43210');
+  await fireEvent.changeText(
+    screen.getByTestId('signup-email'),
+    'r@example.com',
+  );
+  await fireEvent.changeText(
+    screen.getByTestId('signup-shopkeeper_name'),
+    'Ramesh Sharma',
+  );
+  await fireEvent.changeText(
+    screen.getByTestId('signup-shop_name'),
+    'Sharma Kirana Store',
+  );
+  await fireEvent.changeText(
+    screen.getByTestId('signup-phone'),
+    '+91 98765 43210',
+  );
   await fireEvent.changeText(screen.getByTestId('signup-password'), 'secret12');
   await fireEvent.changeText(screen.getByTestId('signup-city'), 'Kolkata');
   await fireEvent.press(screen.getByRole('button', { name: 'Account banao' }));
@@ -339,7 +354,9 @@ test('live voice: mic streams PCM, Gemini audio plays, barge-in flushes, no phon
 });
 
 test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATED', async () => {
-  const stock = { items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)] };
+  const stock = {
+    items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)],
+  };
   const live = fakeLiveBackend(stock);
   await render(
     <App
@@ -356,7 +373,9 @@ test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATE
   await fireEvent.press(screen.getByRole('button', { name: /Inventory/ }));
   await flush();
   expect(screen.getByText('Fortune Mustard Oil 1L')).toBeTruthy();
-  expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent('5');
+  expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent(
+    '5',
+  );
   expect(screen.queryByText('Chawal / Rice')).toBeNull(); // no sample data in live mode
 
   stock.items = [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 17, 10)];
@@ -376,7 +395,9 @@ test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATE
   });
   await flush();
   expect(live.getInventory).toHaveBeenCalledTimes(2);
-  expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent('17');
+  expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent(
+    '17',
+  );
 });
 
 test('live: "Stock mein jodo" on a list photo calls the backend, not the agent, then reloads stock', async () => {
@@ -441,11 +462,76 @@ test('live: "Stock mein jodo" on a list photo calls the backend, not the agent, 
 
   expect(live.backend.rest.stockNote).toHaveBeenCalledWith('note_ab12cd');
   expect(live.sentText).toEqual([]);
-  expect(screen.getByText('Ab stock mein: 8 packet')).toBeTruthy();
+  expect(screen.getByText(/\+2 packet \(ab 8 packet\)/)).toBeTruthy();
   expect(live.getInventory).toHaveBeenCalledTimes(loadsBefore + 1);
 
   await openPage(/Inventory/);
   expect(screen.getByTestId('inventory-qty-atta_5kg')).toHaveTextContent('8');
+});
+
+test('live: a scanned supplier bill goes to /bills/scan and the stock reloads', async () => {
+  const stock = { items: [sku('cheeni_1kg', 'Sugar / Cheeni', 18, 20)] };
+  const live = fakeLiveBackend(stock);
+  live.backend.rest.scanBill = jest.fn(async () => {
+    stock.items = [sku('cheeni_1kg', 'Sugar / Cheeni', 28, 20)];
+    return {
+      invoice: {
+        invoice_id: 'inv_1',
+        supplier_id: 'gupta_traders',
+        supplier_name: 'Gupta Traders',
+        invoice_date: '2026-12-07',
+        items: [
+          {
+            sku_id: 'cheeni_1kg',
+            sku_name: 'Sugar / Cheeni',
+            qty: 10,
+            unit: 'kg',
+            unit_price_inr: 42,
+          },
+        ],
+        total_inr: 420,
+      },
+      updated_skus: ['cheeni_1kg'],
+      unmatched_items: [],
+    };
+  });
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      pickPhoto={async () => ({
+        uri: 'file:///bill.jpg',
+        base64: 'BBBB',
+        mimeType: 'image/jpeg',
+      })}
+      speaker={{ speak: () => {}, stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+
+  const loadsBefore = live.getInventory.mock.calls.length;
+  await fireEvent.press(screen.getByTestId('note-camera'));
+  await fireEvent.press(screen.getByTestId('photo-kind-bill'));
+  await fireEvent.press(screen.getByTestId('note-take-photo'));
+  await flush();
+
+  expect(live.backend.rest.scanBill).toHaveBeenCalledWith({
+    uri: 'file:///bill.jpg',
+    base64: 'BBBB',
+    mimeType: 'image/jpeg',
+  });
+  expect(live.backend.rest.readNote).not.toHaveBeenCalled();
+  expect(live.sentText).toEqual([]);
+  expect(screen.queryByTestId('bill-card')).toBeNull();
+  expect(screen.getByText(/Bill total: ₹420/)).toBeTruthy();
+  expect(live.getInventory).toHaveBeenCalledTimes(loadsBefore + 1);
+
+  await openPage(/Inventory/);
+  expect(screen.getByTestId('inventory-qty-cheeni_1kg')).toHaveTextContent(
+    '28',
+  );
 });
 
 async function openPage(name: RegExp) {
@@ -455,7 +541,9 @@ async function openPage(name: RegExp) {
 }
 
 test('live: Maal page saves add / change / delete to the backend', async () => {
-  const stock = { items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)] };
+  const stock = {
+    items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)],
+  };
   const live = fakeLiveBackend(stock);
   await render(
     <App
@@ -505,7 +593,47 @@ test('live: Maal page saves add / change / delete to the backend', async () => {
   expect(live.getInventory).toHaveBeenCalledTimes(4);
 });
 
-const confirmed = (id: string, supplier: string, at: string): ConfirmedOrder => ({
+test('live: a failed save is logged in the console, with the reason', async () => {
+  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+  const stock = {
+    items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 5, 10)],
+  };
+  const live = fakeLiveBackend(stock);
+  live.createSku.mockRejectedValueOnce(
+    new Error('POST /inventory failed: 422 {"detail":"bad unit"}'),
+  );
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      speaker={{ speak: () => {}, stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+  await openPage(/Inventory/);
+
+  await fireEvent.press(screen.getByTestId('inventory-add'));
+  await fireEvent.changeText(screen.getByTestId('item-name'), 'Besan');
+  await fireEvent.press(screen.getByTestId('item-qty-more'));
+  await fireEvent.press(screen.getByTestId('item-save'));
+  await flush();
+
+  expect(errors).toHaveBeenCalledWith(
+    '[Parchi] Could not save to the server (add "Besan"):',
+    expect.objectContaining({ message: expect.stringContaining('bad unit') }),
+  );
+  // The reload put back the server's list, which doesn't have it.
+  expect(screen.queryByText('Besan')).toBeNull();
+  errors.mockRestore();
+});
+
+const confirmed = (
+  id: string,
+  supplier: string,
+  at: string,
+): ConfirmedOrder => ({
   order_id: id,
   draft_id: `draft_${id}`,
   supplier_id: supplier.toLowerCase(),
@@ -556,11 +684,17 @@ test('order history and new orders merge once each, newest first', () => {
   const a = confirmed('a', 'A', '2026-12-01T00:00:00Z');
   const b = confirmed('b', 'B', '2026-12-03T00:00:00Z');
   const c = confirmed('c', 'C', '2026-12-05T00:00:00Z');
-  expect(mergeOrders([c, b], [b, a]).map(o => o.order_id)).toEqual(['c', 'b', 'a']);
+  expect(mergeOrders([c, b], [b, a]).map(o => o.order_id)).toEqual([
+    'c',
+    'b',
+    'a',
+  ]);
 });
 
 test('grams go to the backend as kg', () => {
-  expect(skuFields({ name: ' Haldi ', qty: 750, unit: 'g', lowAt: 500 })).toEqual({
+  expect(
+    skuFields({ name: ' Haldi ', qty: 750, unit: 'g', lowAt: 500 }),
+  ).toEqual({
     name: 'Haldi',
     unit: 'kg',
     current_qty: 0.75,
@@ -575,13 +709,22 @@ test('backend SKUs map onto Maal page rows', () => {
 });
 
 test('web points a local-network backend at the page host; public backends stay', () => {
-  const { resolveBackendUrl } = require('../src/config') as typeof import('../src/config');
-  expect(resolveBackendUrl('http://192.168.1.9:8090/', 'localhost')).toBe('http://localhost:8090');
-  expect(resolveBackendUrl('http://192.168.1.9:8090', '192.168.1.23')).toBe('http://192.168.1.23:8090');
-  expect(resolveBackendUrl('http://10.0.0.5:8090', 'localhost')).toBe('http://localhost:8090');
+  const { resolveBackendUrl } =
+    require('../src/config') as typeof import('../src/config');
+  expect(resolveBackendUrl('http://192.168.1.9:8090/', 'localhost')).toBe(
+    'http://localhost:8090',
+  );
+  expect(resolveBackendUrl('http://192.168.1.9:8090', '192.168.1.23')).toBe(
+    'http://192.168.1.23:8090',
+  );
+  expect(resolveBackendUrl('http://10.0.0.5:8090', 'localhost')).toBe(
+    'http://localhost:8090',
+  );
   expect(resolveBackendUrl('https://parchi-xyz.a.run.app', 'localhost')).toBe(
     'https://parchi-xyz.a.run.app',
   );
-  expect(resolveBackendUrl('http://192.168.1.9:8090', undefined)).toBe('http://192.168.1.9:8090'); // phone
+  expect(resolveBackendUrl('http://192.168.1.9:8090', undefined)).toBe(
+    'http://192.168.1.9:8090',
+  ); // phone
   expect(resolveBackendUrl('', 'localhost')).toBe(''); // mock
 });

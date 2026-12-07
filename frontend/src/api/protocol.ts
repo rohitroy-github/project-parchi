@@ -250,6 +250,35 @@ export interface NoteStockResponse {
   skipped: string[];
 }
 
+/** One line of a scanned supplier bill that was added to stock. */
+export interface InvoiceItem {
+  sku_id: string;
+  sku_name: string;
+  qty: number;
+  unit: string;
+  unit_price_inr: number;
+}
+
+export interface Invoice {
+  invoice_id: string;
+  supplier_id: string;
+  supplier_name: string;
+  invoice_date: string;
+  gcs_image_uri?: string | null;
+  items: InvoiceItem[];
+  total_inr: number;
+}
+
+/**
+ * POST /bills/scan: Gemini reads the bill and the backend adds every line it can
+ * match straight to stock (no confirm step) and saves the invoice.
+ */
+export interface BillScanResponse {
+  invoice: Invoice;
+  updated_skus: string[];
+  unmatched_items: string[];
+}
+
 export interface OrderConfirmResponse {
   draft_id: string;
   status: OrderDraftStatus;

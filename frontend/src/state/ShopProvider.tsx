@@ -74,7 +74,13 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
       .then(response => {
         if (alive) dispatch({ type: 'load', items: inventoryFromSkus(response.items) });
       })
-      .catch(() => {}); // offline: keep what's on screen
+      // Offline or server error: keep what's on screen, but say why.
+      .catch(error => {
+        console.error(
+          '[Parchi] Could not load inventory from the server:',
+          error,
+        );
+      });
     return () => {
       alive = false;
     };
@@ -109,25 +115,44 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
   }, [inventory, key, storage, live]);
 
   const value = useMemo<ShopContextValue>(() => {
-    /** Run a backend write, then reload the list whether it worked or not. */
-    const save = (write: () => Promise<unknown>) => {
-      write().catch(() => {}).finally(reload);
+    /**
+     * Run a backend write, then reload the list whether it worked or not.
+     * A failed write is logged, since the reload quietly puts back what the
+     * server has (an added item vanishes, a change is undone).
+     */
+    const save = (what: string, write: () => Promise<unknown>) => {
+      write()
+        .catch(error => {
+          console.error(
+            `[Parchi] Could not save to the server (${what}):`,
+            error,
+          );
+        })
+        .finally(reload);
     };
     return {
       inventory,
       addItem: item => {
         dispatch({ type: 'add', item, id: newId() });
-        if (live) save(() => live.rest.createSku(skuFields(item)));
+        if (live) {
+          save(`add "${item.name}"`, () =>
+            live.rest.createSku(skuFields(item)),
+          );
+        }
       },
       updateItem: (id, changes) => {
         const action = { type: 'update', id, changes } as const;
         dispatch(action);
         const next = inventoryReducer(inventory, action).find(i => i.id === id);
-        if (live && next) save(() => live.rest.updateSku(id, skuFields(next)));
+        if (live && next) {
+          save(`change "${next.name}"`, () =>
+            live.rest.updateSku(id, skuFields(next)),
+          );
+        }
       },
       removeItem: id => {
         dispatch({ type: 'remove', id });
-        if (live) save(() => live.rest.deleteSku(id));
+        if (live) save(`delete ${id}`, () => live.rest.deleteSku(id));
       },
     };
   }, [inventory, live]);

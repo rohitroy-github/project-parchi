@@ -37,6 +37,7 @@ import {
   type,
 } from '../../theme';
 import { Icon } from '../../components/Icon';
+import { config } from '../../config';
 
 type Props = {
   title: string;
@@ -167,6 +168,13 @@ export function AuthLayout({
           </Text>
         </Animated.View>
 
+        {config.USE_MOCK ? (
+          <View style={styles.demoBox} testID="auth-demo-notice">
+            <Icon name="error" size={18} color={colors.marigoldDeep} />
+            <Text style={styles.demoText}>{t('auth.demoNotice')}</Text>
+          </View>
+        ) : null}
+
         {error ? (
           <Animated.View
             entering={FadeInDown.duration(200)}
@@ -240,5 +248,14 @@ const styles = StyleSheet.create({
   },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   errorText: { ...type.body, color: colors.ink, flex: 1 },
+  demoBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: colors.wash,
+    borderRadius: radius.field,
+    padding: space.md,
+  },
+  demoText: { fontSize: 13, color: colors.ink, flex: 1 },
   form: { gap: 14 },
 });

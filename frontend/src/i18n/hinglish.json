@@ -54,7 +54,8 @@
       "tooManyRequests": "Thodi der baad koshish karein",
       "generic": "Kuch gadbad hui, phir se koshish karein"
     },
-    "logout": "Log out"
+    "logout": "Log out",
+    "demoNotice": "Demo mode: server se connected nahi hai. Account, stock aur orders sirf is phone par rahenge."
   },
   "tabs": {
     "bolo": "Bolo",
@@ -195,7 +196,7 @@
     "perUnit": "{{price}}/{{unit}}"
   },
   "note": {
-    "camera": "Parchi ki photo",
+    "camera": "List ya bill ki photo",
     "sourceTitle": "Likhi hui parchi dikhao",
     "takePhoto": "Photo khincho",
     "fromGallery": "Gallery se chuno",
@@ -207,12 +208,29 @@
     "order": "Best price pe order",
     "stocked": "Stock mein jud gaya ✓",
     "alreadyAdded": "Ye parchi pehle hi stock mein jud chuki hai",
-    "nowInStock": "Ab stock mein: {{qty}}",
+    "addedLine": "• {{name}}: +{{qty}} (ab {{stock}})",
     "skipped": "Nahi joda (dukaan mein nahi rakhte): {{list}}",
     "addFailed": "Stock mein jod nahi paaye. Phir se koshish kariye.",
     "orderAsk": "Parchi ka ye saman best price wale trader se order karo: {{list}}",
     "empty": "Is photo mein koi saman nahi mila. Saaf photo lijiye.",
     "error": "Photo padh nahi paaye. Phir se koshish kariye.",
     "permission": "Camera ki permission chahiye"
+  },
+  "photo": {
+    "title": "Photo mein kya hai?",
+    "kindNote": "Haath ki list",
+    "kindBill": "Trader ka bill",
+    "noteHint": "List padhkar stock mein jodo ya order karo.",
+    "billHint": "Bill ka saara maal turant stock mein jud jayega."
+  },
+  "bill": {
+    "title": "Trader ka bill",
+    "reading": "Bill padh raha hoon…",
+    "added": "{{supplier}} ka maal stock mein juda ✓",
+    "nothingAdded": "Is bill ka koi item aapke stock se match nahi hua.",
+    "price": "{{price}} per unit",
+    "total": "Bill total",
+    "unmatched": "Nahi juda (yahan nahi rakhte): {{list}}",
+    "error": "Bill padh nahi paya. Dobara try karein."
   }
 }

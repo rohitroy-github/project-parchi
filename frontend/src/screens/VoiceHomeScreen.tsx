@@ -52,8 +52,17 @@ import {
   type PhotoSource,
 } from '../camera/notePhoto';
 import { ConfirmCard } from '../components/ConfirmCard';
-import { NoteCard, noteList, type NoteState } from '../components/NoteCard';
-import { PhotoSourceSheet } from '../components/PhotoSourceSheet';
+import {
+  NoteCard,
+  noteList,
+  stockedMessage,
+  type NoteState,
+} from '../components/NoteCard';
+import { BillCard, billMessage, type BillState } from '../components/BillCard';
+import {
+  PhotoSourceSheet,
+  type PhotoKind,
+} from '../components/PhotoSourceSheet';
 import { Icon } from '../components/Icon';
 import { MicButton, type MicState } from '../components/MicButton';
 import { SuggestionChip } from '../components/SuggestionChip';
@@ -107,6 +116,8 @@ export function VoiceHomeScreen({
   const [closedDraftId, setClosedDraftId] = useState<string | null>(null);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [note, setNote] = useState<NoteState | null>(null);
+  const [photoKind, setPhotoKind] = useState<PhotoKind>('note');
+  const [bill, setBill] = useState<BillState | null>(null);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const spoken = useRef(new Set<number>());
 
@@ -187,6 +198,29 @@ export function VoiceHomeScreen({
     actions.sendText(clean);
   };
 
+  // ---- photo of a supplier bill → the backend adds it to stock → what it added ----
+  const scanBill = async (source: PhotoSource) => {
+    setPhotoSheet(false);
+    setHint(null);
+    const photo = await pickPhoto(source);
+    if (photo === 'denied') {
+      setHint(t('note.permission'));
+      return;
+    }
+    if (!photo) return;
+    setNote(null);
+    setBill({ status: 'reading', uri: photo.uri });
+    try {
+      const result = await actions.scanBill(photo);
+      // Done: close the card and say what the bill added in the chat.
+      setBill(null);
+      actions.addReply(billMessage(result, t));
+    } catch (error) {
+      console.error('[Parchi] Could not scan the bill:', error);
+      setBill({ status: 'error', uri: photo.uri });
+    }
+  };
+
   // ---- photo of a handwritten list → what it says → add to stock / order ----
   const readNote = async (source: PhotoSource) => {
     setPhotoSheet(false);
@@ -197,6 +231,7 @@ export function VoiceHomeScreen({
       return;
     }
     if (!photo) return;
+    setBill(null);
     setNote({ status: 'reading', uri: photo.uri });
     try {
       const result = await backend.rest.readNote(photo);
@@ -219,7 +254,9 @@ export function VoiceHomeScreen({
     setNote({ ...current, adding: true, addFailed: false });
     try {
       const result = await actions.stockNote(current.noteId);
-      setNote({ status: 'stocked', uri: current.uri, result });
+      // The list is done: close the card and say what was added in the chat.
+      setNote(null);
+      actions.addReply(stockedMessage(result, t));
     } catch {
       setNote({ ...current, adding: false, addFailed: true });
     }
@@ -250,7 +287,7 @@ export function VoiceHomeScreen({
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
-  }, [state.bubbles.length, partial, state.draft, note]);
+  }, [state.bubbles.length, partial, state.draft, note, bill]);
 
   // Tap or voice "haan" both end in lastDispatchedDraftId, so both show the card.
   const sentDraftId =
@@ -461,6 +498,14 @@ export function VoiceHomeScreen({
             />
           </Animated.View>
         ) : null}
+        {bill ? (
+          <Animated.View
+            entering={FadeInDown.duration(300)}
+            style={styles.cardSlot}
+          >
+            <BillCard bill={bill} onClose={() => setBill(null)} />
+          </Animated.View>
+        ) : null}
         {draft ? (
           <Animated.View
             entering={FadeInDown.duration(300)}
@@ -552,7 +597,11 @@ export function VoiceHomeScreen({
       </View>
       <PhotoSourceSheet
         visible={photoSheet}
-        onPick={source => void readNote(source)}
+        kind={photoKind}
+        onKindChange={setPhotoKind}
+        onPick={source =>
+          void (photoKind === 'bill' ? scanBill(source) : readNote(source))
+        }
         onClose={() => setPhotoSheet(false)}
       />
     </SafeAreaView>

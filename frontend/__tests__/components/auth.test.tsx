@@ -154,6 +154,25 @@ describe('TextField', () => {
     ).toBeTruthy();
   });
 
+  test('a shown password is never capitalised or corrected by the keyboard', async () => {
+    await render(
+      <TextField
+        label="Password"
+        value="secret1"
+        onChangeText={() => {}}
+        secure
+        autoCapitalize="sentences"
+      />,
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: 'Password dikhao' }),
+    );
+    const input = screen.getByLabelText('Password');
+    expect(input.props.autoCapitalize).toBe('none');
+    expect(input.props.autoCorrect).toBe(false);
+    expect(input.props.spellCheck).toBe(false);
+  });
+
   test('optional mic button', async () => {
     const onMic = jest.fn();
     const { rerender } = await render(

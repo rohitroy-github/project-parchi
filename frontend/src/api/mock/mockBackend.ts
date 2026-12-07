@@ -92,6 +92,7 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   let draftCounter = 0;
   let draft: OrderDraft | null = null;
   const confirmed = new Map<string, ConfirmedOrder[]>();
+  let billCount = 0;
   // The demo note's stocked lines; each note is added to stock once.
   const NOTE_STOCK: [skuId: string, qty: number][] = [
     ['atta_5kg', 2],
@@ -527,6 +528,42 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
           ];
         });
         return { note_id: noteId, already_added: false, items, skipped: ['maida'] };
+      },
+      // Demo bill: Gupta Traders delivered cheeni and mustard oil (added to
+      // stock straight away, like the backend), plus a line the shop doesn't keep.
+      scanBill: async () => {
+        await new Promise(resolve => setTimeout(resolve, stepMs));
+        const lines: [skuId: string, qty: number, price: number][] = [
+          ['cheeni_1kg', 10, 42],
+          ['mustard_oil_1l', 5, 148],
+        ];
+        const items = lines.flatMap(([skuId, qty, price]) => {
+          const row = stock.find(r => r.sku_id === skuId);
+          if (!row) return [];
+          row.current_qty += qty;
+          return [
+            {
+              sku_id: row.sku_id,
+              sku_name: row.name,
+              qty,
+              unit: toSku(row).unit,
+              unit_price_inr: price,
+            },
+          ];
+        });
+        billCount += 1;
+        return {
+          invoice: {
+            invoice_id: `inv_demo${billCount}`,
+            supplier_id: 'gupta_traders',
+            supplier_name: 'Gupta Traders',
+            invoice_date: new Date().toISOString().slice(0, 10),
+            items,
+            total_inr: items.reduce((t, i) => t + i.qty * i.unit_price_inr, 0),
+          },
+          updated_skus: items.map(i => i.sku_id),
+          unmatched_items: ['Haldiram Bhujia'],
+        };
       },
       confirmOrder: async draftId => {
         if (!draft || draft.draft_id !== draftId) {

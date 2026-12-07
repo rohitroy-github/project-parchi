@@ -4,6 +4,7 @@ import type {
   InventoryResponse,
   NoteReadResponse,
   NoteStockResponse,
+  BillScanResponse,
   OrderCancelResponse,
   OrderConfirmResponse,
   OrdersListResponse,
@@ -46,6 +47,11 @@ export interface RestApi {
   }): Promise<NoteReadResponse>;
   /** Add a read list to stock: only items the shop stocks, and only once. */
   stockNote(noteId: string): Promise<NoteStockResponse>;
+  /** Read a supplier bill photo; the backend adds its items to stock at once. */
+  scanBill(photo: {
+    base64: string;
+    mimeType: string;
+  }): Promise<BillScanResponse>;
   confirmOrder(draftId: string): Promise<OrderConfirmResponse>;
   cancelOrder(draftId: string): Promise<OrderCancelResponse>;
 }

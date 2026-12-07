@@ -13,6 +13,7 @@ export function createBackend(
   shopId: string = cfg.SHOP_ID,
 ): Backend {
   if (cfg.USE_MOCK) {
+    warnDemoModeOnce();
     return createMockBackend();
   }
   return {
@@ -22,6 +23,19 @@ export function createBackend(
     ),
     rest: createRestApi(cfg.API_URL, shopId),
   };
+}
+
+let warnedDemoMode = false;
+
+/** Say once, in the console, that nothing here reaches the server. */
+function warnDemoModeOnce() {
+  if (warnedDemoMode) return;
+  warnedDemoMode = true;
+  console.warn(
+    '[Parchi] Demo mode: EXPO_PUBLIC_BACKEND_URL is not set, so accounts, ' +
+      'stock and orders stay on this device and never reach the database. ' +
+      'Set it in frontend/.env.local (or eas.json for an APK) and restart.',
+  );
 }
 
 export type { Backend } from './transport';

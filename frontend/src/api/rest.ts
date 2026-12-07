@@ -1,5 +1,6 @@
 import type {
   AlertsResponse,
+  BillScanResponse,
   HealthResponse,
   InventoryResponse,
   NoteReadResponse,
@@ -22,8 +23,12 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
       headers: { 'Content-Type': 'application/json', ...init?.headers },
     });
     if (!response.ok) {
+      // Keep the server's reason (e.g. FastAPI's "detail") for the console.
+      const reason = await response.text().catch(() => '');
       throw new Error(
-        `${init?.method ?? 'GET'} ${url} failed: ${response.status}`,
+        `${init?.method ?? 'GET'} ${url} failed: ${response.status}${
+          reason ? ` ${reason.slice(0, 300)}` : ''
+        }`,
       );
     }
     return (await response.json()) as T;
@@ -57,6 +62,11 @@ export function createRestApi(apiUrl: string, shopId: string): RestApi {
         `${base}/notes/${encodeURIComponent(noteId)}/stock`,
         { method: 'POST' },
       ),
+    scanBill: ({ base64, mimeType }) =>
+      request<BillScanResponse>(`${base}/bills/scan`, {
+        method: 'POST',
+        body: JSON.stringify({ image_b64: `data:${mimeType};base64,${base64}` }),
+      }),
     confirmOrder: draftId =>
       request<OrderConfirmResponse>(
         `${base}/orders/${encodeURIComponent(draftId)}/confirm`,

@@ -236,6 +236,21 @@ test('an empty sign-up shows field errors and creates no account', async () => {
   expect(screen.queryByText(/Namaste/)).toBeNull();
 });
 
+test('with no backend URL, login and sign-up say the app is in Demo mode', async () => {
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={createMockBackend({ stepMs: 10 })}
+    />,
+  );
+  await flush();
+  await pickLanguageIfAsked();
+  expect(screen.getByTestId('auth-demo-notice')).toBeTruthy();
+  expect(screen.getByText(/server se connected nahi hai/)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('link', { name: 'Sign up karein' }));
+  expect(screen.getByTestId('auth-demo-notice')).toBeTruthy();
+});
+
 test('☰ menu: Orders shows the order just confirmed, Inventory opens, back to Bolo', async () => {
   await render(
     <App

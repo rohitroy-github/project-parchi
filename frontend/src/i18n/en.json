@@ -54,7 +54,8 @@
       "tooManyRequests": "Please try again in a little while",
       "generic": "Something went wrong, please try again"
     },
-    "logout": "Log out"
+    "logout": "Log out",
+    "demoNotice": "Demo mode: not connected to the server. Accounts, stock and orders stay on this phone only."
   },
   "tabs": {
     "bolo": "Speak",
@@ -195,7 +196,7 @@
     "perUnit": "{{price}}/{{unit}}"
   },
   "note": {
-    "camera": "Photo of a list",
+    "camera": "Photo of a list or bill",
     "sourceTitle": "Show a handwritten list",
     "takePhoto": "Take a photo",
     "fromGallery": "Choose from gallery",
@@ -207,12 +208,29 @@
     "order": "Order at best price",
     "stocked": "Added to stock ✓",
     "alreadyAdded": "This list is already in stock",
-    "nowInStock": "Now in stock: {{qty}}",
+    "addedLine": "• {{name}}: +{{qty}} (now {{stock}})",
     "skipped": "Not added (not stocked here): {{list}}",
     "addFailed": "Couldn't add to stock. Please try again.",
     "orderAsk": "Order these items from my list from the cheapest trader: {{list}}",
     "empty": "No items found in this photo. Please take a clearer one.",
     "error": "Couldn't read the photo. Please try again.",
     "permission": "Camera permission needed"
+  },
+  "photo": {
+    "title": "What's in the photo?",
+    "kindNote": "Handwritten list",
+    "kindBill": "Supplier bill",
+    "noteHint": "Read the list, then add it to stock or order it.",
+    "billHint": "Everything on the bill is added to stock straight away."
+  },
+  "bill": {
+    "title": "Supplier bill",
+    "reading": "Reading the bill…",
+    "added": "Added to stock from {{supplier}} ✓",
+    "nothingAdded": "Nothing on this bill matched your stock.",
+    "price": "{{price}} each",
+    "total": "Bill total",
+    "unmatched": "Not added (not stocked here): {{list}}",
+    "error": "Couldn't read the bill. Please try again."
   }
 }
