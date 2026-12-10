@@ -1,4 +1,4 @@
-"""Authentication, shopkeeper profile, and multi-tenant shop onboarding routes."""
+"""Authentication, shopkeeper/vendor profile, and multi-tenant shop onboarding routes."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from fastapi import APIRouter, Header, HTTPException, status
 from fastapi.responses import JSONResponse
 
 from app.config import get_logger, get_settings
-from app.schemas.domain import AuthUser, ShopMetadata, ShopProfile, utc_now
+from app.schemas.domain import AuthUser, ShopMetadata, ShopProfile, Vendor, utc_now
 from app.schemas.protocol import (
     AuthSessionResponse,
     CreateShopRequest,
@@ -14,6 +14,7 @@ from app.schemas.protocol import (
     ProfileUpdateRequest,
     ShopResponse,
     SignUpRequest,
+    VendorSignUpRequest,
 )
 from app.services.auth_service import (
     InvalidCredentialsError,
@@ -21,6 +22,7 @@ from app.services.auth_service import (
     create_shop_for_owner,
     login_shopkeeper,
     signup_shopkeeper,
+    signup_vendor,
     verify_access_token,
 )
 from app.services.firestore_client import EmailAlreadyExistsError
@@ -61,7 +63,7 @@ def _extract_bearer_token(authorization: str | None) -> str:
     status_code=status.HTTP_201_CREATED,
 )
 async def auth_signup(payload: SignUpRequest):
-    """Register a new shopkeeper account, assign a unique shop_id, and return session."""
+    """Register a new shopkeeper-vendor account, assign a unique shop_id, and return session."""
     settings = get_settings()
     firestore = get_services().firestore
     with traced_span("auth.signup", attributes={"city": payload.city}):
@@ -75,9 +77,29 @@ async def auth_signup(payload: SignUpRequest):
             )
 
 
+@router.post(
+    "/api/v1/auth/signup-vendor",
+    response_model=AuthSessionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def auth_signup_vendor(payload: VendorSignUpRequest):
+    """Register an independent vendor (no shop opened) and return session."""
+    settings = get_settings()
+    firestore = get_services().firestore
+    with traced_span("auth.signup_vendor", attributes={"city": payload.city}):
+        try:
+            return await signup_vendor(firestore, payload, settings=settings)
+        except EmailAlreadyExistsError:
+            return _auth_error(
+                status.HTTP_409_CONFLICT,
+                "Email is already registered",
+                "auth.error.emailInUse",
+            )
+
+
 @router.post("/api/v1/auth/login", response_model=AuthSessionResponse)
 async def auth_login(payload: LoginRequest):
-    """Authenticate an existing shopkeeper and return their ShopProfile + shop_id."""
+    """Authenticate an existing shopkeeper-vendor or independent vendor."""
     settings = get_settings()
     firestore = get_services().firestore
     with traced_span("auth.login"):
@@ -93,7 +115,7 @@ async def auth_login(payload: LoginRequest):
 
 @router.get("/api/v1/auth/me", response_model=AuthSessionResponse)
 async def auth_me(authorization: str | None = Header(default=None)):
-    """Resolve current shopkeeper session and shop_id from Bearer access token."""
+    """Resolve current user session (shopkeeper-vendor or independent vendor) from Bearer token."""
     settings = get_settings()
     token = _extract_bearer_token(authorization)
     try:
@@ -102,7 +124,8 @@ async def auth_me(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
 
     uid = str(claims.get("sub", ""))
-    shop_id = str(claims.get("shop_id", ""))
+    claim_shop_id = claims.get("shop_id")
+    claim_vendor_id = claims.get("vendor_id")
     email = str(claims.get("email", ""))
     firestore = get_services().firestore
     profile = await firestore.get_user_profile(uid)
@@ -115,17 +138,23 @@ async def auth_me(authorization: str | None = Header(default=None)):
         displayName=profile.shopkeeper_name,
         provider=profile.auth_provider,
     )
+    resolved_shop_id = profile.shop_id if profile.shop_id is not None else (
+        str(claim_shop_id) if claim_shop_id else None
+    )
+    resolved_vendor_id = profile.vendor_id or (str(claim_vendor_id) if claim_vendor_id else uid)
     return AuthSessionResponse(
         user=user,
         profile=profile,
-        shop_id=profile.shop_id or shop_id,
+        shop_id=resolved_shop_id,
+        vendor_id=resolved_vendor_id,
+        role=profile.role,
         access_token=token,
     )
 
 
 @router.get("/api/v1/auth/profile/{uid}", response_model=ShopProfile)
 async def get_profile(uid: str) -> ShopProfile:
-    """Fetch a shopkeeper's ShopProfile by user UID."""
+    """Fetch a user's profile by UID."""
     profile = await get_services().firestore.get_user_profile(uid)
     if profile is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
@@ -134,25 +163,61 @@ async def get_profile(uid: str) -> ShopProfile:
 
 @router.put("/api/v1/auth/profile/{uid}", response_model=ShopProfile)
 async def update_profile(uid: str, payload: ProfileUpdateRequest) -> ShopProfile:
-    """Update a shopkeeper's ShopProfile (preferred_language, voice_rate, shop info)."""
+    """Update a user's profile and keep linked ShopMetadata and Vendor records in sync."""
     firestore = get_services().firestore
     existing = await firestore.get_user_profile(uid)
     if existing is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
 
     updates = payload.model_dump(exclude_unset=True)
-    updated = existing.model_copy(update=updates)
+    merged_profile = {**existing.model_dump(mode="python"), **updates}
+    if "latitude" in updates or "longitude" in updates:
+        merged_profile.pop("geopoint", None)
+        merged_profile.pop("geohash", None)
+    updated = ShopProfile.model_validate(merged_profile)
     await firestore.save_user_profile(uid, updated)
 
-    shop_meta = await firestore.get_shop_metadata(updated.shop_id)
-    if shop_meta is not None:
-        shop_updates = {
-            k: v
-            for k, v in updates.items()
-            if k in {"shopkeeper_name", "shop_name", "phone", "gst_no", "city", "preferred_language"}
-        }
-        if shop_updates:
-            await firestore.create_shop_metadata(shop_meta.model_copy(update=shop_updates))
+    if updated.shop_id:
+        shop_meta = await firestore.get_shop_metadata(updated.shop_id)
+        if shop_meta is not None:
+            shop_updates = {
+                k: v
+                for k, v in updates.items()
+                if k
+                in {
+                    "shopkeeper_name",
+                    "shop_name",
+                    "phone",
+                    "gst_no",
+                    "city",
+                    "latitude",
+                    "longitude",
+                    "preferred_language",
+                }
+            }
+            if shop_updates:
+                merged_shop = {**shop_meta.model_dump(mode="python"), **shop_updates}
+                if "latitude" in shop_updates or "longitude" in shop_updates:
+                    merged_shop.pop("geopoint", None)
+                    merged_shop.pop("geohash", None)
+                await firestore.create_shop_metadata(ShopMetadata.model_validate(merged_shop))
+
+    vendor_id = updated.vendor_id or uid
+    existing_vendor = await firestore.get_vendor(vendor_id)
+    if existing_vendor is not None:
+        vendor_updates: dict[str, object] = {"updated_at": utc_now().isoformat()}
+        if "shopkeeper_name" in updates:
+            vendor_updates["owner_name"] = updates["shopkeeper_name"]
+        if "shop_name" in updates:
+            vendor_updates["vendor_name"] = updates["shop_name"]
+        for key in ("phone", "gst_no", "city", "latitude", "longitude", "preferred_channel", "contact_target"):
+            if key in updates:
+                vendor_updates[key] = updates[key]
+        merged_vendor = {**existing_vendor.model_dump(mode="python"), **vendor_updates}
+        if "latitude" in vendor_updates or "longitude" in vendor_updates:
+            merged_vendor.pop("geopoint", None)
+            merged_vendor.pop("geohash", None)
+        await firestore.upsert_vendor(Vendor.model_validate(merged_vendor))
 
     return updated
 
@@ -193,6 +258,7 @@ async def get_shop(shop_id: str) -> ShopResponse:
             shop=ShopMetadata(
                 shop_id=shop_id,
                 owner_uid="demo_owner",
+                vendor_id="demo_owner",
                 shopkeeper_name="Demo Shopkeeper",
                 shop_name="Parchi Demo Kirana",
                 phone="9830011223",

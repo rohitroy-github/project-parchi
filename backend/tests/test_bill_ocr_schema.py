@@ -331,20 +331,20 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
     # 3. record_khata_entry (credit & payment + error guards)
     credit_res = await record_khata_entry(
         shop_id=demo_shop_id,
-        customer_name="Sharma ji",
+        user_name="Sharma ji",
         amount_inr=150.0,
         entry_type="credit",
         note="1L sarson tel udhar",
         tool_context=tool_ctx,
     )
     assert credit_res["recorded"] is True
-    assert credit_res["customer_id"] == "sharma_ji"
+    assert credit_res["user_id"] == "sharma_ji"
     assert credit_res["entry_type"] == "credit"
     assert credit_res["balance_due_inr"] == 600.0
 
     payment_res = await record_khata_entry(
         shop_id=demo_shop_id,
-        customer_name="sharma",
+        user_name="sharma",
         amount_inr=200.0,
         entry_type="payment",
         note="UPI repayment",
@@ -355,7 +355,7 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
 
     unknown_cust_res = await record_khata_entry(
         shop_id=demo_shop_id,
-        customer_name="Unknown Customer XYZ",
+        user_name="Unknown Customer XYZ",
         amount_inr=50.0,
         entry_type="credit",
     )
@@ -365,7 +365,7 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
     with pytest.raises(ValueError, match="Invalid entry_type"):
         await record_khata_entry(
             shop_id=demo_shop_id,
-            customer_name="Sharma ji",
+            user_name="Sharma ji",
             amount_inr=50.0,
             entry_type="refund",
         )
@@ -373,7 +373,7 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
     with pytest.raises(ValueError, match="greater than 0"):
         await record_khata_entry(
             shop_id=demo_shop_id,
-            customer_name="Sharma ji",
+            user_name="Sharma ji",
             amount_inr=0.0,
             entry_type="credit",
         )

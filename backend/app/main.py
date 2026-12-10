@@ -15,8 +15,11 @@ from google.adk.sessions import BaseSessionService, InMemorySessionService, Vert
 import app.tools as tools_registry
 from app.agents.store_manager import store_manager
 from app.api.auth_routes import router as auth_router
+from app.api.khata_routes import router as khata_router
 from app.api.pubsub_routes import process_parchi_event, router as pubsub_router
+from app.api.quotes_routes import router as quotes_router
 from app.api.rest_routes import router as rest_router
+from app.api.vendor_routes import router as vendor_router
 from app.api.ws_voice import router as ws_router
 from app.config import configure_logging, get_logger, get_settings, sync_genai_environment
 from app.telemetry import setup_telemetry
@@ -111,6 +114,9 @@ def create_app(configure_default_services: bool = True) -> FastAPI:
     )
 
     application.include_router(auth_router)
+    application.include_router(vendor_router)
+    application.include_router(khata_router)
+    application.include_router(quotes_router)
     application.include_router(rest_router)
     application.include_router(pubsub_router)
     application.include_router(ws_router)

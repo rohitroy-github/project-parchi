@@ -158,4 +158,27 @@ No request body.
 
 **Health Check:** `GET /health` *(no body)*
 
+---
+
+### 6. Vendors, Khata (`khata/{user_id}/entries`), and Unified Quotes (`supplier_quotes` & `resale-quotes`)
+
+#### Independent Vendor Signup & Vendors API
+- `POST /api/v1/auth/signup-vendor` *(201 Created)* — registers an independent vendor without opening a shop (`shop_id: null`, `role: "vendor"`).
+- `POST /api/v1/vendors` *(201 Created)* / `GET /api/v1/vendors` / `GET /api/v1/vendors/{vendor_id}` / `PUT /api/v1/vendors/{vendor_id}`
+
+#### Shop Khata (`shops/{shop_id}/khata/{user_id}/entries`)
+- `GET /api/v1/shops/{shop_id}/khata` — lists khata counterparty accounts (`customer`, `shopkeeper`, or `vendor`).
+- `POST /api/v1/shops/{shop_id}/khata` *(201 Created)* — creates/updates a khata account under `shops/{shop_id}/khata/{user_id}`.
+- `GET /api/v1/shops/{shop_id}/khata/{user_id}/entries` — lists ledger entries under `shops/{shop_id}/khata/{user_id}/entries`.
+- `POST /api/v1/shops/{shop_id}/khata/{user_id}/entries` *(201 Created)* — atomically updates `balance_due_inr` and appends an entry under `shops/{shop_id}/khata/{user_id}/entries`.
+
+#### Shop Resale Quotes & Unified Top-Level `supplier_quotes`
+- `GET /api/v1/shops/{shop_id}/resale-quotes` — lists shop's own `resale_quotes`.
+- `POST /api/v1/shops/{shop_id}/resale-quotes` *(201 Created)* — creates one shared `quote_id` and atomically writes the exact same entry to `shops/{shop_id}/resale_quotes/{quote_id}` and `supplier_quotes/{quote_id}`.
+- `PUT /api/v1/shops/{shop_id}/resale-quotes/{quote_id}` / `DELETE /api/v1/shops/{shop_id}/resale-quotes/{quote_id}` — atomically syncs updates/deletes across both collections.
+- `GET /api/v1/shops/{shop_id}/resale-quotes/nearby` — queries `supplier_quotes` by city or geopoint/geohash, excluding `shop_id`.
+- `GET /api/v1/supplier-quotes` — cross-shop query (`city`, `lat`, `lng`, `radius_km`, `status`, `article_id`, `min_price`, `max_price`, `sort_by`) without requiring `shop_id` or `owner_id`.
+- `GET /api/v1/supplier-quotes/nearest` — nearest-supplier query via geohash + Haversine distance (`lat`, `lng`, `radius_km`, `article_id`, `status`).
+- `POST /api/v1/supplier-quotes` / `GET /api/v1/supplier-quotes/{quote_id}` / `PUT /api/v1/supplier-quotes/{quote_id}` / `DELETE /api/v1/supplier-quotes/{quote_id}`
+
 *(Interactive Swagger docs are also available at `https://parchi-backend-159267658275.asia-south1.run.app/docs`.)*

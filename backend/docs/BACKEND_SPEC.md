@@ -82,16 +82,23 @@ Define a `Settings(BaseSettings)` class with:
 
 ## 3. Data Layer Contracts
 
-### 3.1 Cloud Firestore Collections (`shops/{shop_id}/...`)
-- `inventory/{sku_id}`:
+### 3.1 Cloud Firestore Collections (`shops/{shop_id}/...` and Top-Level Collections)
+- Top-level `users/{uid}`:
+  - `uid`, `role` ("shopkeeper" | "vendor"), `is_vendor` (bool), `has_shop` (bool), `vendor_id`, `shop_id` (str | None), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint`, `geohash`, `shopkeeper_name`, `shop_name`, `phone`, `email`, `gst_no`, `preferred_language`, `voice_rate`.
+- Top-level `vendors/{vendor_id}`:
+  - `vendor_id`, `user_id` (str | None), `shop_id` (str | None — null for independent vendors), `vendor_type` ("shopkeeper" | "independent"), `vendor_name`, `owner_name`, `phone`, `email`, `city`, `normalized_city`, `latitude`, `longitude`, `geopoint`, `geohash`, `preferred_channel`, `contact_target`, `active`.
+- Top-level `supplier_quotes/{quote_id}` (and identically synced `shops/{shop_id}/resale_quotes/{quote_id}` for shop-created quotes):
+  - `quote_id` (shared ID across both collections), `shop_id` (str | None), `owner_id` (str | None), `vendor_id`, `supplier_id`, `supplier_name`, `source_type` ("shop_resale" | "independent_vendor"), `article_id` (and `sku_id`), `item`, `qty`, `unit`, `price` (and `unit_price_inr`), `supplier_price`, `note`, `status` ("active" | "sold" | "inactive" | "expired"), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint` (GeoPoint), `geohash`, `preferred_channel`, `contact_target`, `delivery_eta_days`, `credit_days`, `valid_date`, `seller`, `created_at`, `updated_at`.
+  - Composite indexes defined in `firestore.indexes.json` on `normalized_city`/`city`/`geohash` + `status`, `article_id`, `price`.
+- `shops/{shop_id}/inventory/{sku_id}`:
   - `sku_id` (str), `name` (str), `aliases` (list[str], lowercase Hinglish/English/Hindi transliterations), `unit` ("kg" | "L" | "packet" | "piece"), `pack_size` (float), `current_qty` (float), `reorder_threshold` (float), `avg_daily_burn` (float), `days_left` (float), `last_cost_price` (float), `last_supplier_id` (str), `last_supplier_name` (str), `updated_at` (datetime)
-- `khata/{customer_id}`:
-  - `customer_id` (str), `customer_name` (str), `aliases` (list[str]), `phone` (str), `balance_due_inr` (float), `updated_at` (datetime)
-  - Subcollection `entries/{entry_id}`: `amount_inr` (float), `entry_type` ("credit" | "payment"), `note` (str), `created_at` (datetime)
-- `invoices/{invoice_id}`:
+- `shops/{shop_id}/khata/{user_id}`:
+  - `user_id` (str), `user_name` (str), `aliases` (list[str]), `phone` (str), `party_type` ("customer" | "shopkeeper" | "vendor"), `shop_id` (str | None), `vendor_id` (str | None), `balance_due_inr` (float), `updated_at` (datetime)
+  - Subcollection `entries/{entry_id}` (`shops/{shop_id}/khata/{user_id}/entries/{entry_id}`): `entry_id` (str), `user_id` (str), `amount_inr` (float), `entry_type` ("credit" | "payment"), `note` (str), `created_at` (datetime)
+- `shops/{shop_id}/invoices/{invoice_id}`:
   - `invoice_id` (str), `supplier_id` (str), `supplier_name` (str), `invoice_date` (ISO date str), `gcs_image_uri` (str | None), `items` (list[{`sku_id`, `sku_name`, `qty`, `unit`, `unit_price_inr`}]), `total_inr` (float), `created_at` (datetime)
-- `supplier_quotes/{quote_id}`:
-  - `quote_id` (str), `supplier_id` (str), `supplier_name` (str), `preferred_channel` ("whatsapp" | "gmail" | "call"), `contact_target` (str), `sku_id` (str), `unit_price_inr` (float), `delivery_eta_days` (int), `credit_days` (int), `valid_date` (ISO date str)
+- `shops/{shop_id}/resale_quotes/{quote_id}`:
+  - Exact identical copy of shop-created entries in top-level `supplier_quotes/{quote_id}` (created, updated, and deleted atomically with shared `quote_id`).
 - `pending_confirmations/{draft_id}`:
   - `draft_id` (str), `shop_id` (str), `status` ("AWAITING_CONFIRMATION" | "CONFIRMED" | "CANCELLED" | "EXPIRED"), `orders` (list[{`supplier_id`, `supplier_name`, `channel`, `contact_target`, `items`: list[{`sku_id`, `sku_name`, `qty`, `unit`, `unit_price_inr`, `last_price_inr`, `last_supplier_name`, `line_total_inr`, `line_savings_inr`}], `subtotal_inr`, `delivery_eta_text`}]), `total_inr` (float), `total_savings_inr` (float), `created_at` (datetime), `expires_at` (datetime)
 - `orders/{order_id}`:
@@ -137,8 +144,8 @@ Create a per-session `asyncio.Queue` (stored in a session registry keyed by `ses
   - Fuzzy matches `item_query` against SKU `name` and `aliases` (use `rapidfuzz` or token + normalized Levenshtein matching). Returns `current_qty`, `unit`, `days_left`, `alert_level`.
 - `update_stock(shop_id: str, item_query: str, qty_delta: float, reason: str) -> dict`
   - Transactional Firestore update (`qty_delta` negative for sales, positive for restock). Recomputes `days_left`, publishes `inventory.updated` to Pub/Sub, emits `STOCK_UPDATED` UI event.
-- `record_khata_entry(shop_id: str, customer_name: str, amount_inr: float, entry_type: str, note: str = "") -> dict`
-  - Transactional update to customer balance + subcollection entry. Publishes `khata.updated` to Pub/Sub.
+- `record_khata_entry(shop_id: str, user_name: str, amount_inr: float, entry_type: str, note: str = "") -> dict`
+  - Transactional update to counterparty balance (`shops/{shop_id}/khata/{user_id}`) + subcollection entry (`shops/{shop_id}/khata/{user_id}/entries/{entry_id}`). Publishes `khata.updated` to Pub/Sub.
 - `scan_supplier_bill(shop_id: str, image_b64: str) -> dict`
   - Uploads JPEG to GCS `gs://{GCS_BILLS_BUCKET}/{shop_id}/{invoice_id}.jpg`.
   - Calls `google.genai.Client` with `SPECIALIST_MODEL_ID` and Pydantic `response_schema=ParsedBillSchema` to extract `supplier_name`, `invoice_date`, and line items (`sku_query`, `qty`, `unit`, `unit_price_inr`).

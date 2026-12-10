@@ -48,6 +48,58 @@ else
   echo "Firestore (default) database already exists."
 fi
 
+echo "=== Ensuring Firestore composite indexes on supplier_quotes ==="
+create_supplier_quote_index() {
+  gcloud firestore indexes composite create \
+    --collection-group="supplier_quotes" \
+    --query-scope="COLLECTION" \
+    --database="(default)" \
+    --project="${PROJECT_ID}" \
+    --async \
+    "$@" >/dev/null 2>&1 || true
+}
+
+create_supplier_quote_index \
+  --field-config=field-path=normalized_city,order=ascending \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=price,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=normalized_city,order=ascending \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=article_id,order=ascending \
+  --field-config=field-path=price,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=normalized_city,order=ascending \
+  --field-config=field-path=article_id,order=ascending \
+  --field-config=field-path=price,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=geohash,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=article_id,order=ascending \
+  --field-config=field-path=geohash,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=geohash,order=ascending \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=price,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=geohash,order=ascending \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=article_id,order=ascending \
+  --field-config=field-path=price,order=ascending
+
+create_supplier_quote_index \
+  --field-config=field-path=article_id,order=ascending \
+  --field-config=field-path=status,order=ascending \
+  --field-config=field-path=price,order=ascending
+
 echo "=== Creating BigQuery dataset, table, and views ==="
 bq --project_id="${PROJECT_ID}" --location="${REGION}" query \
   --use_legacy_sql=false < "${SCRIPT_DIR}/create_bq_views.sql"

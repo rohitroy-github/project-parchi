@@ -1,4 +1,4 @@
-"""Shopkeeper authentication, password hashing, token issuance, and shop provisioning."""
+"""Shopkeeper & independent vendor authentication, hashing, token issuance, and onboarding."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from app.schemas.domain import (
     AuthUser,
     ShopMetadata,
     ShopProfile,
+    UserRole,
+    Vendor,
     utc_now,
 )
 from app.schemas.protocol import (
@@ -24,6 +26,7 @@ from app.schemas.protocol import (
     CreateShopRequest,
     LoginRequest,
     SignUpRequest,
+    VendorSignUpRequest,
 )
 from app.services.firestore_client import EmailAlreadyExistsError, FirestoreClient
 
@@ -70,8 +73,10 @@ def verify_password(password: str, salt_hex: str, expected_hash_hex: str) -> boo
 def create_access_token(
     *,
     uid: str,
-    shop_id: str,
+    shop_id: str | None,
     email: str,
+    vendor_id: str | None = None,
+    role: UserRole = "shopkeeper",
     settings: Settings | None = None,
 ) -> str:
     """Issue an HMAC-SHA256 signed compact bearer token."""
@@ -83,6 +88,8 @@ def create_access_token(
             {
                 "sub": uid,
                 "shop_id": shop_id,
+                "vendor_id": vendor_id or uid,
+                "role": role,
                 "email": email,
                 "iat": now,
                 "exp": now + cfg.AUTH_TOKEN_TTL_SECONDS,
@@ -135,8 +142,13 @@ def generate_shop_id(shop_name: str) -> str:
     return f"shop_{slug}_{uuid.uuid4().hex[:6]}"
 
 
-async def _seed_starter_shop_catalog(firestore: FirestoreClient, shop_id: str) -> int:
-    """Seed starter kirana SKUs, quotes, and sample khata for a new shop_id."""
+async def _seed_starter_shop_catalog(
+    firestore: FirestoreClient,
+    shop_id: str,
+    *,
+    city: str = "Kolkata",
+) -> int:
+    """Seed starter kirana SKUs, city quotes, and sample khata for a new shop_id."""
     from scripts.seed_demo_data import seed_shop_demo_data
 
     summary = await seed_shop_demo_data(
@@ -144,6 +156,8 @@ async def _seed_starter_shop_catalog(firestore: FirestoreClient, shop_id: str) -
         bigquery_client=None,
         shop_id=shop_id,
         seed_bigquery=False,
+        city=city,
+        seed_shop_meta=False,
     )
     return int(summary.get("skus", 0))
 
@@ -153,7 +167,7 @@ async def signup_shopkeeper(
     request: SignUpRequest,
     settings: Settings | None = None,
 ) -> AuthSessionResponse:
-    """Register a new shopkeeper, assign a unique shop_id, and issue a session token."""
+    """Register a new shopkeeper (who is also a vendor to other shops) and issue a session token."""
     cfg = settings or get_settings()
     uid = f"usr_{uuid.uuid4().hex[:12]}"
     shop_id = generate_shop_id(request.shop_name)
@@ -166,11 +180,18 @@ async def signup_shopkeeper(
         password_salt=salt_hex,
         password_hash=hash_hex,
         shop_id=shop_id,
+        vendor_id=uid,
+        role="shopkeeper",
         display_name=request.shopkeeper_name,
         provider="password",
         created_at=now_iso,
     )
     profile = ShopProfile(
+        uid=uid,
+        role="shopkeeper",
+        is_vendor=True,
+        has_shop=True,
+        vendor_id=uid,
         shopkeeper_name=request.shopkeeper_name,
         shop_name=request.shop_name,
         phone=request.phone,
@@ -179,6 +200,10 @@ async def signup_shopkeeper(
         preferred_language=request.preferred_language,
         voice_rate=request.voice_rate,
         city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        preferred_channel=request.preferred_channel,
+        contact_target=request.phone,
         shop_id=shop_id,
         auth_provider="password",
         onboarded=True,
@@ -187,27 +212,51 @@ async def signup_shopkeeper(
     shop_meta = ShopMetadata(
         shop_id=shop_id,
         owner_uid=uid,
+        vendor_id=uid,
         shopkeeper_name=request.shopkeeper_name,
         shop_name=request.shop_name,
         phone=request.phone,
         email=request.email,
         gst_no=request.gst_no,
         city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
         preferred_language=request.preferred_language,
         created_at=now_iso,
     )
+    vendor = Vendor(
+        vendor_id=uid,
+        user_id=uid,
+        shop_id=shop_id,
+        vendor_type="shopkeeper",
+        vendor_name=request.shop_name,
+        owner_name=request.shopkeeper_name,
+        phone=request.phone,
+        email=request.email,
+        gst_no=request.gst_no,
+        city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        preferred_channel=request.preferred_channel,
+        contact_target=request.phone,
+        active=True,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
 
     try:
-        await firestore.create_auth_account_atomic(account, profile, shop_meta)
+        await firestore.create_auth_account_atomic(account, profile, shop_meta, vendor=vendor)
     except EmailAlreadyExistsError:
         raise
 
     if request.seed_starter_inventory:
-        await _seed_starter_shop_catalog(firestore, shop_id)
+        await _seed_starter_shop_catalog(firestore, shop_id, city=request.city)
 
     token = create_access_token(
         uid=uid,
         shop_id=shop_id,
+        vendor_id=uid,
+        role="shopkeeper",
         email=request.email,
         settings=cfg,
     )
@@ -218,13 +267,115 @@ async def signup_shopkeeper(
         provider="password",
     )
     logger.info(
-        "Registered new shopkeeper",
-        extra={"uid": uid, "shop_id": shop_id, "city": request.city},
+        "Registered new shopkeeper-vendor",
+        extra={"uid": uid, "shop_id": shop_id, "vendor_id": uid, "city": request.city},
     )
     return AuthSessionResponse(
         user=user,
         profile=profile,
         shop_id=shop_id,
+        vendor_id=uid,
+        role="shopkeeper",
+        access_token=token,
+    )
+
+
+async def signup_vendor(
+    firestore: FirestoreClient,
+    request: VendorSignUpRequest,
+    settings: Settings | None = None,
+) -> AuthSessionResponse:
+    """Register an independent vendor (no shop opened) and issue a session token."""
+    cfg = settings or get_settings()
+    uid = f"usr_{uuid.uuid4().hex[:12]}"
+    now_iso = utc_now().isoformat()
+    salt_hex, hash_hex = hash_password(request.password)
+    contact_target = (request.contact_target or "").strip() or request.phone
+
+    account = AuthAccountRecord(
+        uid=uid,
+        email=request.email,
+        password_salt=salt_hex,
+        password_hash=hash_hex,
+        shop_id=None,
+        vendor_id=uid,
+        role="vendor",
+        display_name=request.owner_name,
+        provider="password",
+        created_at=now_iso,
+    )
+    profile = ShopProfile(
+        uid=uid,
+        role="vendor",
+        is_vendor=True,
+        has_shop=False,
+        vendor_id=uid,
+        shopkeeper_name=request.owner_name,
+        shop_name=request.vendor_name,
+        phone=request.phone,
+        email=request.email,
+        gst_no=request.gst_no,
+        preferred_language=request.preferred_language,
+        voice_rate=request.voice_rate,
+        city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        preferred_channel=request.preferred_channel,
+        contact_target=contact_target,
+        shop_id=None,
+        auth_provider="password",
+        onboarded=True,
+        created_at=now_iso,
+    )
+    vendor = Vendor(
+        vendor_id=uid,
+        user_id=uid,
+        shop_id=None,
+        vendor_type="independent",
+        vendor_name=request.vendor_name,
+        owner_name=request.owner_name,
+        phone=request.phone,
+        email=request.email,
+        gst_no=request.gst_no,
+        city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        preferred_channel=request.preferred_channel,
+        contact_target=contact_target,
+        active=True,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
+
+    try:
+        await firestore.create_auth_account_atomic(account, profile, shop_meta=None, vendor=vendor)
+    except EmailAlreadyExistsError:
+        raise
+
+    token = create_access_token(
+        uid=uid,
+        shop_id=None,
+        vendor_id=uid,
+        role="vendor",
+        email=request.email,
+        settings=cfg,
+    )
+    user = AuthUser(
+        uid=uid,
+        email=request.email,
+        displayName=request.owner_name,
+        provider="password",
+    )
+    logger.info(
+        "Registered independent vendor",
+        extra={"uid": uid, "vendor_id": uid, "city": request.city},
+    )
+    return AuthSessionResponse(
+        user=user,
+        profile=profile,
+        shop_id=None,
+        vendor_id=uid,
+        role="vendor",
         access_token=token,
     )
 
@@ -234,7 +385,7 @@ async def login_shopkeeper(
     request: LoginRequest,
     settings: Settings | None = None,
 ) -> AuthSessionResponse:
-    """Authenticate an existing shopkeeper by email + password."""
+    """Authenticate an existing shopkeeper-vendor or independent vendor by email + password."""
     cfg = settings or get_settings()
     account = await firestore.get_auth_account_by_email(request.email)
     if account is None or not verify_password(
@@ -244,9 +395,15 @@ async def login_shopkeeper(
 
     profile = await firestore.get_user_profile(account.uid)
     if profile is None:
+        has_shop = bool(account.shop_id)
         profile = ShopProfile(
+            uid=account.uid,
+            role=account.role,
+            is_vendor=True,
+            has_shop=has_shop,
+            vendor_id=account.vendor_id or account.uid,
             shopkeeper_name=account.display_name or "Shopkeeper",
-            shop_name=account.shop_id,
+            shop_name=account.shop_id or account.display_name or "Vendor",
             phone="9999999999",
             email=account.email,
             gst_no=None,
@@ -259,9 +416,14 @@ async def login_shopkeeper(
             created_at=account.created_at,
         )
 
+    vendor_id = profile.vendor_id or account.vendor_id or account.uid
+    shop_id = profile.shop_id
+    role: UserRole = profile.role
     token = create_access_token(
         uid=account.uid,
-        shop_id=profile.shop_id,
+        shop_id=shop_id,
+        vendor_id=vendor_id,
+        role=role,
         email=account.email,
         settings=cfg,
     )
@@ -272,13 +434,15 @@ async def login_shopkeeper(
         provider=account.provider,
     )
     logger.info(
-        "Authenticated shopkeeper",
-        extra={"uid": account.uid, "shop_id": profile.shop_id},
+        "Authenticated user",
+        extra={"uid": account.uid, "shop_id": shop_id, "vendor_id": vendor_id, "role": role},
     )
     return AuthSessionResponse(
         user=user,
         profile=profile,
-        shop_id=profile.shop_id,
+        shop_id=shop_id,
+        vendor_id=vendor_id,
+        role=role,
         access_token=token,
     )
 
@@ -287,24 +451,51 @@ async def create_shop_for_owner(
     firestore: FirestoreClient,
     request: CreateShopRequest,
 ) -> tuple[ShopMetadata, int]:
-    """Create a standalone shop tenant with unique shop_id and optional starter inventory."""
+    """Create a standalone shop tenant (and linked shopkeeper-vendor record)."""
     shop_id = request.shop_id.strip() if request.shop_id else generate_shop_id(request.shop_name)
     owner_uid = request.owner_uid or f"usr_{uuid.uuid4().hex[:12]}"
+    now_iso = utc_now().isoformat()
     shop_meta = ShopMetadata(
         shop_id=shop_id,
         owner_uid=owner_uid,
+        vendor_id=owner_uid,
         shopkeeper_name=request.shopkeeper_name,
         shop_name=request.shop_name,
         phone=request.phone,
         email=request.email,
         gst_no=request.gst_no,
         city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
         preferred_language=request.preferred_language,
+        created_at=now_iso,
     )
     await firestore.create_shop_metadata(shop_meta)
+
+    vendor = Vendor(
+        vendor_id=owner_uid,
+        user_id=owner_uid,
+        shop_id=shop_id,
+        vendor_type="shopkeeper",
+        vendor_name=request.shop_name,
+        owner_name=request.shopkeeper_name,
+        phone=request.phone,
+        email=request.email,
+        gst_no=request.gst_no,
+        city=request.city,
+        latitude=request.latitude,
+        longitude=request.longitude,
+        preferred_channel="whatsapp",
+        contact_target=request.phone,
+        active=True,
+        created_at=now_iso,
+        updated_at=now_iso,
+    )
+    await firestore.upsert_vendor(vendor)
+
     seeded = 0
     if request.seed_starter_inventory:
-        seeded = await _seed_starter_shop_catalog(firestore, shop_id)
+        seeded = await _seed_starter_shop_catalog(firestore, shop_id, city=request.city)
     logger.info(
         "Created shop tenant",
         extra={"shop_id": shop_id, "owner_uid": owner_uid, "seeded_skus": seeded},

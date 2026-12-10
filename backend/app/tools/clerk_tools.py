@@ -264,13 +264,13 @@ async def _recent_note_with(shop_id: str, sku_id: str, qty: float) -> str | None
 
 async def record_khata_entry(
     shop_id: str,
-    customer_name: str,
+    user_name: str,
     amount_inr: float,
     entry_type: str,
     note: str = "",
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
-    """Record a customer credit ('credit') or repayment ('payment') in the khata ledger."""
+    """Record a khata credit ('credit') or repayment ('payment') for a customer, shopkeeper, or vendor."""
     normalized_type = entry_type.strip().lower()
     if normalized_type not in ("credit", "payment"):
         raise ValueError(f"Invalid entry_type '{entry_type}'; must be 'credit' or 'payment'")
@@ -279,19 +279,19 @@ async def record_khata_entry(
 
     shop_id = resolve_shop_id(shop_id, tool_context)
     services = get_services()
-    customer, _ = await services.firestore.resolve_customer(shop_id, customer_name)
-    if customer is None:
+    khata_user, _ = await services.firestore.resolve_khata_user(shop_id, user_name)
+    if khata_user is None:
         return {
             "recorded": False,
             "found": False,
-            "customer_name": customer_name,
-            "message": f"No matching khata customer found for '{customer_name}'.",
+            "user_name": user_name,
+            "message": f"No matching khata account found for '{user_name}'.",
         }
 
     validated_type: KhataEntryType = "credit" if normalized_type == "credit" else "payment"
-    updated_customer, entry = await services.firestore.record_khata_entry_atomic(
+    updated_user, entry = await services.firestore.record_khata_entry_atomic(
         shop_id=shop_id,
-        customer_id=customer.customer_id,
+        user_id=khata_user.user_id,
         amount_inr=amount_inr,
         entry_type=validated_type,
         note=note,
@@ -301,12 +301,13 @@ async def record_khata_entry(
         "khata.updated",
         shop_id,
         {
-            "customer_id": updated_customer.customer_id,
-            "customer_name": updated_customer.customer_name,
+            "user_id": updated_user.user_id,
+            "user_name": updated_user.user_name,
+            "party_type": updated_user.party_type,
             "entry_id": entry.entry_id,
             "entry_type": entry.entry_type,
             "amount_inr": entry.amount_inr,
-            "balance_due_inr": updated_customer.balance_due_inr,
+            "balance_due_inr": updated_user.balance_due_inr,
             "note": entry.note,
         },
     )
@@ -315,21 +316,23 @@ async def record_khata_entry(
         "Recorded khata entry",
         extra={
             "shop_id": shop_id,
-            "customer_id": updated_customer.customer_id,
+            "user_id": updated_user.user_id,
+            "party_type": updated_user.party_type,
             "entry_id": entry.entry_id,
             "entry_type": entry.entry_type,
             "amount_inr": entry.amount_inr,
-            "balance_due_inr": updated_customer.balance_due_inr,
+            "balance_due_inr": updated_user.balance_due_inr,
         },
     )
     return {
         "recorded": True,
-        "customer_id": updated_customer.customer_id,
-        "customer_name": updated_customer.customer_name,
+        "user_id": updated_user.user_id,
+        "user_name": updated_user.user_name,
+        "party_type": updated_user.party_type,
         "entry_id": entry.entry_id,
         "entry_type": entry.entry_type,
         "amount_inr": entry.amount_inr,
-        "balance_due_inr": updated_customer.balance_due_inr,
+        "balance_due_inr": updated_user.balance_due_inr,
         "note": entry.note,
     }
 

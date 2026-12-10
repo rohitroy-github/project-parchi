@@ -55,7 +55,7 @@ def _select_best_quote(quotes: list[SupplierQuote]) -> SupplierQuote:
     """Select optimal quote by lowest unit price, fastest ETA, then longest credit period."""
     return min(
         quotes,
-        key=lambda q: (q.unit_price_inr, q.delivery_eta_days, -q.credit_days),
+        key=lambda q: (q.price, q.delivery_eta_days, -q.credit_days),
     )
 
 
@@ -131,20 +131,24 @@ async def stage_best_price_order(
             continue
 
         best_quote = _select_best_quote(quotes)
+        quote_price = best_quote.price
+        resolved_supplier_id = (
+            best_quote.supplier_id or best_quote.vendor_id or best_quote.shop_id or best_quote.quote_id
+        )
         last_price, last_supplier_name = latest_invoice_prices.get(
             sku.sku_id,
             (sku.last_cost_price, sku.last_supplier_name),
         )
 
-        line_total_inr = round(best_quote.unit_price_inr * qty, 2)
-        line_savings_inr = round(max(0.0, (last_price - best_quote.unit_price_inr) * qty), 2)
+        line_total_inr = round(quote_price * qty, 2)
+        line_savings_inr = round(max(0.0, (last_price - quote_price) * qty), 2)
 
         line_item = OrderDraftLineItem(
             sku_id=sku.sku_id,
             sku_name=sku.name,
             qty=qty,
             unit=sku.unit,
-            unit_price_inr=best_quote.unit_price_inr,
+            unit_price_inr=quote_price,
             last_price_inr=last_price,
             last_supplier_name=last_supplier_name,
             line_total_inr=line_total_inr,
@@ -152,7 +156,7 @@ async def stage_best_price_order(
         )
 
         bucket = grouped.setdefault(
-            best_quote.supplier_id,
+            resolved_supplier_id,
             {
                 "quote": best_quote,
                 "items": [],
@@ -188,9 +192,12 @@ async def stage_best_price_order(
         order_groups.append(
             SupplierOrderGroup(
                 supplier_id=supplier_id,
-                supplier_name=first_quote.supplier_name,
+                supplier_name=first_quote.supplier_name
+                or (first_quote.seller.shop_name if first_quote.seller else "")
+                or supplier_id,
                 channel=first_quote.preferred_channel,
-                contact_target=first_quote.contact_target,
+                contact_target=first_quote.contact_target
+                or (first_quote.seller.phone if first_quote.seller else ""),
                 items=group_items,
                 subtotal_inr=subtotal_inr,
                 delivery_eta_text=f"{min_eta} day(s)",

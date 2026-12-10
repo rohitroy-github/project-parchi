@@ -145,8 +145,8 @@ async def test_process_order_confirmed_and_khata_updated(
         event_type="khata.updated",
         shop_id="shop_demo_01",
         payload={
-            "customer_id": "sharma_ji",
-            "customer_name": "Sharma ji",
+            "user_id": "sharma_ji",
+            "user_name": "Sharma ji",
             "entry_type": "credit",
             "amount_inr": 250.0,
             "balance_due_inr": 700.0,

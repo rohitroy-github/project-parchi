@@ -181,8 +181,8 @@ async def process_parchi_event(
             return {"sheets": sheets_result}
 
         if event.event_type == "khata.updated":
-            customer_id = _payload_str(payload, "customer_id")
-            customer_name = _payload_str(payload, "customer_name")
+            user_id = _payload_str(payload, "user_id") or _payload_str(payload, "customer_id")
+            user_name = _payload_str(payload, "user_name") or _payload_str(payload, "customer_name")
             entry_type = _payload_str(payload, "entry_type")
             amount_inr = _payload_float(payload, "amount_inr", 0.0)
             balance_due_inr = _payload_float(payload, "balance_due_inr", 0.0)
@@ -190,8 +190,8 @@ async def process_parchi_event(
 
             sheets_result = await sheets.append_khata_row(
                 shop_id=event.shop_id,
-                customer_id=customer_id,
-                customer_name=customer_name,
+                user_id=user_id,
+                user_name=user_name,
                 entry_type=entry_type,
                 amount_inr=amount_inr,
                 balance_due_inr=balance_due_inr,
@@ -201,7 +201,7 @@ async def process_parchi_event(
                 "Processed khata.updated event",
                 extra={
                     "shop_id": event.shop_id,
-                    "customer_id": customer_id,
+                    "user_id": user_id,
                     "entry_type": entry_type,
                     "amount_inr": amount_inr,
                 },

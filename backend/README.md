@@ -13,16 +13,17 @@ Parchi-Backend/
 │   ├── config.py                # Pydantic BaseSettings + JSON logging
 │   ├── telemetry.py             # OpenTelemetry Cloud Trace + TTFA timer
 │   ├── schemas/                 # Pydantic v2 domain & WS/REST/PubSub schemas
-│   ├── services/                # Firestore, BigQuery, GCS, Pub/Sub, Gmail, Sheets, Comms
+│   ├── services/                # Firestore, BigQuery, GCS, Pub/Sub, Gmail, Sheets, Comms, Geo
 │   ├── tools/                   # Clerk, Forecast, Procurement tools + session UI event bus
 │   ├── agents/                  # store_manager (Live) + search/clerk/forecaster/procurement
-│   └── api/                     # WS /ws/voice/{shop_id}, REST routes, Pub/Sub worker
+│   └── api/                     # WS /ws/voice/{shop_id}, REST/Khata/Vendor/Quotes/PubSub routes
 ├── scripts/
-│   ├── setup_gcp.sh             # Provision APIs, Firestore, BQ, GCS, Pub/Sub, AR, IAM, Secrets
+│   ├── setup_gcp.sh             # Provision APIs, Firestore (+ indexes), BQ, GCS, Pub/Sub, AR, IAM
 │   ├── create_bq_views.sql      # BigQuery parchi_analytics.sales_daily + v_sku_burn_rate
-│   ├── seed_demo_data.py        # Idempotent demo seeder for shop_demo_01 (28 SKUs + 30d sales)
+│   ├── seed_demo_data.py        # Idempotent demo seeder for shop_demo_01, vendors & supplier_quotes
 │   └── test_voice_client.html   # Browser test harness (16kHz mic, 24kHz audio, barge-in, UI cards)
 ├── tests/                       # Unit & integration tests (pytest)
+├── firestore.indexes.json       # Composite Firestore indexes for top-level supplier_quotes
 ├── Dockerfile                   # python:3.12-slim Cloud Run container
 ├── .dockerignore
 ├── cloudbuild.yaml              # Artifact Registry build + Cloud Run deploy w/ session affinity
@@ -67,27 +68,69 @@ Edit `.env` for local development:
   `GOOGLE_GENAI_USE_VERTEXAI` must be `false` here: `.env.example` sets it to `true`, and then the API key is ignored.
   *(The deployed backend uses Vertex AI with `SPECIALIST_MODEL_ID=gemini-4-hydrogen`; see `cloudbuild.yaml`.)*
 
-- **Option B — Local Server Connected to Live GCP (Firestore, BigQuery, GCS, Vertex AI):**
-  ```bash
-  gcloud auth application-default login
-  ```
-  Set `LOCAL_DEV=false` and `GOOGLE_GENAI_USE_VERTEXAI=true` with your `GCP_PROJECT_ID` and `GCS_BILLS_BUCKET` in `.env`.
+- **Option B — Local Server Connected to Live GCP (Firestore, BigQuery, GCS, Pub/Sub, Vertex AI) via `gcloud` ADC:**
+
+  If you already deployed to Cloud Run and want to run only the backend locally against your live Google Cloud database and Vertex AI:
+
+  1. **Install Google Cloud CLI** (if `gcloud` is not installed yet; on Ubuntu/WSL, `sudo snap install google-cloud-cli --classic`), then sign in for Application Default Credentials and set your quota project:
+     ```bash
+     gcloud auth application-default login
+     gcloud auth application-default set-quota-project <your-gcp-project-id>
+     ```
+     *(Alternative if you don't use `gcloud`: download a Service Account JSON key with Firestore, BigQuery, Storage, Pub/Sub, and Vertex AI roles and run `export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"` before starting Uvicorn.)*
+
+  2. **Edit `backend/.env`** (match your Cloud Run settings; see `cloudbuild.yaml`):
+     ```dotenv
+     # Live GCP Project (replace with your actual project ID & bucket)
+     GCP_PROJECT_ID=<your-gcp-project-id>
+     GCP_REGION=asia-south1
+     VERTEX_SPECIALIST_LOCATION=global
+
+     # Vertex AI (set GOOGLE_GENAI_USE_VERTEXAI=false + GOOGLE_API_KEY=... to use AI Studio instead)
+     GOOGLE_GENAI_USE_VERTEXAI=true
+     GOOGLE_API_KEY=
+     LIVE_MODEL_ID=gemini-3.8-live
+     SPECIALIST_MODEL_ID=gemini-4-hydrogen
+     NOTE_FALLBACK_MODEL_ID=gemini-3.5-flash-lite
+     NOTE_READ_TIMEOUT_S=12
+
+     # Live GCP Data Stores & Messaging
+     LOCAL_DEV=false
+     FIRESTORE_DATABASE=(default)
+     BIGQUERY_DATASET=parchi_analytics
+     GCS_BILLS_BUCKET=parchi-bills-<your-gcp-project-id>
+     PUBSUB_TOPIC_EVENTS=parchi-events
+
+     # Runtime Toggles
+     MOCK_EXTERNAL_COMMS=true
+     USE_VERTEX_SESSIONS=false
+     DEFAULT_SHOP_CITY=Kolkata
+     LOG_LEVEL=INFO
+     ```
+     > **Notes for live GCP local mode (`LOCAL_DEV=false`):**
+     > - With `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_API_KEY` is ignored and Gemini calls authenticate via your `gcloud` ADC credentials.
+     > - Database reads/writes hit your live Firestore, BigQuery, and GCS resources.
+     > - `PubSubClient` publishes events to your live Cloud Pub/Sub topic instead of the in-process local fallback.
+     > - `GET /demo` returns `404` when `LOCAL_DEV=false`; use `http://localhost:8080/docs` or your frontend client instead.
+     > - Ensure your Firestore composite indexes for `supplier_quotes` (in `firestore.indexes.json`) have been created via `./scripts/setup_gcp.sh`.
 
 ### Step 3: Validate the Demo Seeder Locally
 ```bash
 python scripts/seed_demo_data.py --local
 ```
+*(Skip this or run without `--local` if you want to seed your live GCP project directly — see Section 4.)*
 
 ### Step 4: Run the FastAPI Server
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8080 --ws websockets --reload
 ```
 
-Verify the server is healthy and inspect seeded endpoints:
+Verify the server is healthy (and check Swagger UI at `http://localhost:8080/docs` or live shop endpoints):
 ```bash
 curl http://localhost:8080/health
 curl http://localhost:8080/api/v1/shops/shop_demo_01/alerts
 curl http://localhost:8080/api/v1/shops/shop_demo_01/inventory
+curl "http://localhost:8080/api/v1/supplier-quotes?city=Kolkata"
 ```
 
 ### Step 5: Run Unit & Integration Tests
@@ -163,7 +206,7 @@ python scripts/seed_demo_data.py --shop-id shop_demo_01
 
 Optional flags:
 - `--local`: Dry-run against the in-memory store without touching GCP.
-- `--skip-bq`: Seed Firestore collections (`inventory`, `khata`, `invoices`, `supplier_quotes`) without reloading 30 days of BigQuery `sales_daily` rows.
+- `--skip-bq`: Seed Firestore collections (`inventory`, `khata`, `invoices`, `vendors`, `supplier_quotes`) without reloading 30 days of BigQuery `sales_daily` rows.
 
 ---
 

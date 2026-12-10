@@ -113,8 +113,9 @@ async def test_demo_seed_spec_contracts_and_idempotency(
     assert oil.last_cost_price == 148.0
     assert oil.last_supplier_name == "Gupta Traders"
 
-    sharma = await fs.get_customer(demo_shop_id, "sharma_ji")
+    sharma = await fs.get_khata_user(demo_shop_id, "sharma_ji")
     assert sharma is not None
+    assert sharma.user_id == "sharma_ji"
     assert sharma.balance_due_inr == 450.0
 
     oil_quotes = await fs.list_quotes_for_sku(demo_shop_id, "mustard_oil_1l")
@@ -151,13 +152,18 @@ async def test_atomic_stock_and_khata_transactions(
     assert updated_sku.current_qty == 5.0
     assert updated_sku.days_left == 2.0
 
-    updated_customer, entry = await firestore_client.record_khata_entry_atomic(
+    updated_user, entry = await firestore_client.record_khata_entry_atomic(
         demo_shop_id,
         "sharma_ji",
         amount_inr=150.0,
         entry_type="credit",
         note="2kg atta credit",
     )
-    assert updated_customer.balance_due_inr == 600.0
+    assert updated_user.user_id == "sharma_ji"
+    assert updated_user.balance_due_inr == 600.0
+    assert entry.user_id == "sharma_ji"
     assert entry.amount_inr == 150.0
     assert entry.entry_type == "credit"
+    entries = await firestore_client.list_khata_entries(demo_shop_id, "sharma_ji")
+    assert len(entries) == 1
+    assert entries[0].entry_id == entry.entry_id

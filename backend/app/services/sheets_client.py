@@ -118,16 +118,21 @@ class SheetsClient:
     async def append_khata_row(
         self,
         shop_id: str,
-        customer_id: str,
-        customer_name: str,
-        entry_type: str,
-        amount_inr: float,
-        balance_due_inr: float,
+        user_id: str = "",
+        user_name: str = "",
+        entry_type: str = "",
+        amount_inr: float = 0.0,
+        balance_due_inr: float = 0.0,
         note: str = "",
+        *,
+        customer_id: str = "",
+        customer_name: str = "",
     ) -> dict[str, Any]:
         """Append a khata ledger entry row to Khata."""
         ts = datetime.now(timezone.utc).isoformat()
+        resolved_id = user_id or customer_id
+        resolved_name = user_name or customer_name
         return await self.append_row(
             "Khata",
-            [ts, shop_id, customer_id, customer_name, entry_type, amount_inr, balance_due_inr, note],
+            [ts, shop_id, resolved_id, resolved_name, entry_type, amount_inr, balance_due_inr, note],
         )

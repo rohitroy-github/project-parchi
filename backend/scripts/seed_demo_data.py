@@ -18,13 +18,18 @@ from app.config import get_logger, get_settings
 from app.schemas.domain import (
     Invoice,
     InvoiceItem,
-    KhataCustomer,
+    KhataUser,
+    QuoteSellerInfo,
     SKU,
     SalesDailyRow,
+    ShopMetadata,
     SupplierQuote,
+    Vendor,
+    slugify_identifier,
 )
 from app.services.bigquery_client import BigQueryClient
 from app.services.firestore_client import FirestoreClient
+from app.services.geo import normalize_city
 
 logger = get_logger(__name__)
 
@@ -460,33 +465,123 @@ def get_demo_skus(now: datetime | None = None) -> list[SKU]:
     ]
 
 
-def get_demo_customers(now: datetime | None = None) -> list[KhataCustomer]:
-    """Return seeded khata customers including mandatory sharma_ji."""
+def get_demo_khata_users(now: datetime | None = None) -> list[KhataUser]:
+    """Return seeded khata counterparty accounts including mandatory sharma_ji."""
     ts = now or datetime.now(timezone.utc)
     return [
-        KhataCustomer(
-            customer_id="sharma_ji",
-            customer_name="Sharma ji",
+        KhataUser(
+            user_id="sharma_ji",
+            user_name="Sharma ji",
             aliases=["sharma", "sharma ji", "sharmaji"],
             phone="+919830011223",
+            party_type="customer",
             balance_due_inr=450.0,
             updated_at=ts,
         ),
-        KhataCustomer(
-            customer_id="verma_ji",
-            customer_name="Verma ji",
+        KhataUser(
+            user_id="verma_ji",
+            user_name="Verma ji",
             aliases=["verma", "verma ji", "vermaji"],
             phone="+919830044556",
+            party_type="customer",
             balance_due_inr=280.0,
             updated_at=ts,
         ),
-        KhataCustomer(
-            customer_id="mishra_didi",
-            customer_name="Sunita Mishra",
+        KhataUser(
+            user_id="mishra_didi",
+            user_name="Sunita Mishra",
             aliases=["mishra didi", "sunita ji", "mishra ji"],
             phone="+919830077889",
+            party_type="customer",
             balance_due_inr=125.0,
             updated_at=ts,
+        ),
+    ]
+
+
+get_demo_customers = get_demo_khata_users
+
+
+def _city_coords(city: str, vendor_id: str) -> tuple[float | None, float | None]:
+    """Return deterministic coordinates for seeded Kolkata demo suppliers."""
+    if normalize_city(city) != "kolkata":
+        return None, None
+    coords = {
+        "gupta_traders": (22.5890, 88.3740),
+        "sharma_wholesale": (22.5550, 88.3520),
+        "metro_dairy": (22.5665, 88.3810),
+    }
+    return coords.get(vendor_id, (22.5726, 88.3639))
+
+
+def get_demo_vendors(
+    demo_email: str | None = None,
+    *,
+    city: str = "Kolkata",
+    now: datetime | None = None,
+) -> list[Vendor]:
+    """Return independent wholesale vendors (no shop opened) for demo seeding."""
+    ts_iso = (now or datetime.now(timezone.utc)).isoformat()
+    supplier_email = demo_email or "demo.supplier@example.com"
+    norm_city = normalize_city(city)
+    suffix = "" if norm_city in ("", "kolkata") else f"_{slugify_identifier(norm_city)}"
+
+    def _vendor(
+        base_id: str,
+        name: str,
+        owner: str,
+        phone: str,
+        email: str,
+        channel: str,
+        target: str,
+    ) -> Vendor:
+        lat, lng = _city_coords(city, base_id)
+        return Vendor(
+            vendor_id=f"{base_id}{suffix}",
+            user_id=None,
+            shop_id=None,
+            vendor_type="independent",
+            vendor_name=name,
+            owner_name=owner,
+            phone=phone,
+            email=email,
+            city=city,
+            latitude=lat,
+            longitude=lng,
+            preferred_channel=channel,  # type: ignore[arg-type]
+            contact_target=target,
+            active=True,
+            created_at=ts_iso,
+            updated_at=ts_iso,
+        )
+
+    return [
+        _vendor(
+            "gupta_traders",
+            "Gupta Traders",
+            "Rajesh Gupta",
+            "+919831000001",
+            supplier_email,
+            "call",
+            "+919831000001",
+        ),
+        _vendor(
+            "sharma_wholesale",
+            "Sharma Wholesale",
+            "Mahesh Sharma",
+            "+919831000002",
+            supplier_email,
+            "whatsapp",
+            "+919831000002",
+        ),
+        _vendor(
+            "metro_dairy",
+            "Metro Dairy Distributors",
+            "Vikram Singh",
+            "+919831000003",
+            supplier_email,
+            "whatsapp",
+            "+919831000003",
         ),
     ]
 
@@ -531,110 +626,176 @@ def get_demo_invoices(now: datetime | None = None) -> list[Invoice]:
     ]
 
 
-def get_demo_quotes(demo_email: str | None = None) -> list[SupplierQuote]:
-    """Return today's supplier quotes matching docs/BACKEND_SPEC.md Section 3.3."""
+def get_demo_quotes(
+    demo_email: str | None = None,
+    *,
+    city: str = "Kolkata",
+) -> list[SupplierQuote]:
+    """Return today's unified supplier_quotes matching docs/BACKEND_SPEC.md Section 3.3."""
     today_iso = date.today().isoformat()
     supplier_email = demo_email or "demo.supplier@example.com"
+    norm_city = normalize_city(city)
+    suffix = "" if norm_city in ("", "kolkata") else f"_{slugify_identifier(norm_city)}"
+
+    def _quote(
+        quote_id: str,
+        vendor_id: str,
+        supplier_name: str,
+        channel: str,
+        contact_target: str,
+        sku_id: str,
+        item: str,
+        unit: str,
+        price: float,
+        eta: int,
+        credit_days: int,
+    ) -> SupplierQuote:
+        lat, lng = _city_coords(city, vendor_id)
+        phone = "+919831000001" if vendor_id == "gupta_traders" else "+919831000002"
+        return SupplierQuote(
+            quote_id=f"{quote_id}{suffix}",
+            shop_id=None,
+            owner_id=None,
+            vendor_id=vendor_id,
+            supplier_id=vendor_id,
+            supplier_name=supplier_name,
+            source_type="independent_vendor",
+            article_id=sku_id,
+            sku_id=sku_id,
+            item=item,
+            qty=50.0,
+            unit=unit,
+            price=price,
+            unit_price_inr=price,
+            status="active",
+            city=city,
+            latitude=lat,
+            longitude=lng,
+            preferred_channel=channel,  # type: ignore[arg-type]
+            contact_target=contact_target,
+            delivery_eta_days=eta,
+            credit_days=credit_days,
+            valid_date=today_iso,
+            seller=QuoteSellerInfo(
+                vendor_id=vendor_id,
+                user_id=None,
+                shop_id=None,
+                shop_name=supplier_name,
+                shopkeeper_name="",
+                phone=phone,
+                city=city,
+                vendor_type="independent",
+            ),
+        )
+
     return [
         # Mustard Oil quotes: Sharma Wholesale (141.0, whatsapp, 1d) beats Gupta Traders (147.0, call)
-        SupplierQuote(
-            quote_id="quote_mustard_gupta",
-            supplier_id="gupta_traders",
-            supplier_name="Gupta Traders",
-            preferred_channel="call",
-            contact_target="+919831000001",
-            sku_id="mustard_oil_1l",
-            unit_price_inr=147.0,
-            delivery_eta_days=2,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_mustard_gupta",
+            "gupta_traders",
+            "Gupta Traders",
+            "call",
+            "+919831000001",
+            "mustard_oil_1l",
+            "Fortune Mustard Oil 1L",
+            "L",
+            147.0,
+            2,
+            7,
         ),
-        SupplierQuote(
-            quote_id="quote_mustard_sharma",
-            supplier_id="sharma_wholesale",
-            supplier_name="Sharma Wholesale",
-            preferred_channel="whatsapp",
-            contact_target="+919831000002",
-            sku_id="mustard_oil_1l",
-            unit_price_inr=141.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_mustard_sharma",
+            "sharma_wholesale",
+            "Sharma Wholesale",
+            "whatsapp",
+            "+919831000002",
+            "mustard_oil_1l",
+            "Fortune Mustard Oil 1L",
+            "L",
+            141.0,
+            1,
+            7,
         ),
         # Cheeni quotes: Gupta Traders (42.0, call, 1d) beats Sharma Wholesale (45.0, whatsapp)
-        SupplierQuote(
-            quote_id="quote_cheeni_gupta",
-            supplier_id="gupta_traders",
-            supplier_name="Gupta Traders",
-            preferred_channel="call",
-            contact_target="+919831000001",
-            sku_id="cheeni_1kg",
-            unit_price_inr=42.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_cheeni_gupta",
+            "gupta_traders",
+            "Gupta Traders",
+            "call",
+            "+919831000001",
+            "cheeni_1kg",
+            "Sugar / Cheeni",
+            "kg",
+            42.0,
+            1,
+            7,
         ),
-        SupplierQuote(
-            quote_id="quote_cheeni_sharma",
-            supplier_id="sharma_wholesale",
-            supplier_name="Sharma Wholesale",
-            preferred_channel="whatsapp",
-            contact_target="+919831000002",
-            sku_id="cheeni_1kg",
-            unit_price_inr=45.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_cheeni_sharma",
+            "sharma_wholesale",
+            "Sharma Wholesale",
+            "whatsapp",
+            "+919831000002",
+            "cheeni_1kg",
+            "Sugar / Cheeni",
+            "kg",
+            45.0,
+            1,
+            7,
         ),
         # Atta quotes
-        SupplierQuote(
-            quote_id="quote_atta_sharma",
-            supplier_id="sharma_wholesale",
-            supplier_name="Sharma Wholesale",
-            preferred_channel="whatsapp",
-            contact_target="+919831000002",
-            sku_id="atta_5kg",
-            unit_price_inr=226.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_atta_sharma",
+            "sharma_wholesale",
+            "Sharma Wholesale",
+            "whatsapp",
+            "+919831000002",
+            "atta_5kg",
+            "Aashirvaad Atta 5 kg",
+            "packet",
+            226.0,
+            1,
+            7,
         ),
-        SupplierQuote(
-            quote_id="quote_atta_gupta",
-            supplier_id="gupta_traders",
-            supplier_name="Gupta Traders",
-            preferred_channel="gmail",
-            contact_target=supplier_email,
-            sku_id="atta_5kg",
-            unit_price_inr=232.0,
-            delivery_eta_days=2,
-            credit_days=14,
-            valid_date=today_iso,
+        _quote(
+            "quote_atta_gupta",
+            "gupta_traders",
+            "Gupta Traders",
+            "gmail",
+            supplier_email,
+            "atta_5kg",
+            "Aashirvaad Atta 5 kg",
+            "packet",
+            232.0,
+            2,
+            14,
         ),
         # Chana Dal quotes
-        SupplierQuote(
-            quote_id="quote_dal_gupta",
-            supplier_id="gupta_traders",
-            supplier_name="Gupta Traders",
-            preferred_channel="call",
-            contact_target="+919831000001",
-            sku_id="chana_dal_1kg",
-            unit_price_inr=79.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_dal_gupta",
+            "gupta_traders",
+            "Gupta Traders",
+            "call",
+            "+919831000001",
+            "chana_dal_1kg",
+            "Chana Dal 1 kg",
+            "kg",
+            79.0,
+            1,
+            7,
         ),
-        SupplierQuote(
-            quote_id="quote_dal_sharma",
-            supplier_id="sharma_wholesale",
-            supplier_name="Sharma Wholesale",
-            preferred_channel="whatsapp",
-            contact_target="+919831000002",
-            sku_id="chana_dal_1kg",
-            unit_price_inr=81.0,
-            delivery_eta_days=1,
-            credit_days=7,
-            valid_date=today_iso,
+        _quote(
+            "quote_dal_sharma",
+            "sharma_wholesale",
+            "Sharma Wholesale",
+            "whatsapp",
+            "+919831000002",
+            "chana_dal_1kg",
+            "Chana Dal 1 kg",
+            "kg",
+            81.0,
+            1,
+            7,
         ),
     ]
 
@@ -677,22 +838,66 @@ async def seed_shop_demo_data(
     shop_id: str = DEMO_SHOP_ID,
     demo_email: str | None = None,
     seed_bigquery: bool = True,
+    city: str = "Kolkata",
+    seed_shop_meta: bool = True,
 ) -> dict[str, int]:
-    """Idempotently seed Firestore and BigQuery for shop_demo_01."""
+    """Idempotently seed Firestore, unified supplier_quotes, vendors, and BigQuery."""
     now = datetime.now(timezone.utc)
     skus = get_demo_skus(now)
-    customers = get_demo_customers(now)
+    khata_users = get_demo_khata_users(now)
     invoices = get_demo_invoices(now)
-    quotes = get_demo_quotes(demo_email=demo_email)
+    vendors = get_demo_vendors(demo_email=demo_email, city=city, now=now)
+    quotes = get_demo_quotes(demo_email=demo_email, city=city)
+
+    if seed_shop_meta and shop_id == DEMO_SHOP_ID:
+        existing_meta = await firestore_client.get_shop_metadata(shop_id)
+        if existing_meta is None:
+            supplier_email = demo_email or "demo.supplier@example.com"
+            await firestore_client.create_shop_metadata(
+                ShopMetadata(
+                    shop_id=shop_id,
+                    owner_uid="demo_owner",
+                    vendor_id="demo_owner",
+                    shopkeeper_name="Demo Shopkeeper",
+                    shop_name="Parchi Demo Kirana",
+                    phone="9830011223",
+                    email=supplier_email,
+                    city=city,
+                    latitude=22.5726 if normalize_city(city) == "kolkata" else None,
+                    longitude=88.3639 if normalize_city(city) == "kolkata" else None,
+                    created_at=now.isoformat(),
+                )
+            )
+            await firestore_client.upsert_vendor(
+                Vendor(
+                    vendor_id="demo_owner",
+                    user_id="demo_owner",
+                    shop_id=shop_id,
+                    vendor_type="shopkeeper",
+                    vendor_name="Parchi Demo Kirana",
+                    owner_name="Demo Shopkeeper",
+                    phone="9830011223",
+                    email=supplier_email,
+                    city=city,
+                    latitude=22.5726 if normalize_city(city) == "kolkata" else None,
+                    longitude=88.3639 if normalize_city(city) == "kolkata" else None,
+                    preferred_channel="whatsapp",
+                    contact_target="9830011223",
+                    created_at=now.isoformat(),
+                    updated_at=now.isoformat(),
+                )
+            )
 
     for sku in skus:
         await firestore_client.upsert_sku(shop_id, sku)
-    for customer in customers:
-        await firestore_client.upsert_customer(shop_id, customer)
+    for khata_user in khata_users:
+        await firestore_client.upsert_khata_user(shop_id, khata_user)
     for invoice in invoices:
         await firestore_client.save_invoice(shop_id, invoice)
+    for vendor in vendors:
+        await firestore_client.upsert_vendor(vendor)
     for quote in quotes:
-        await firestore_client.upsert_quote(shop_id, quote)
+        await firestore_client.upsert_supplier_quote(quote)
 
     bq_rows_count = 0
     if seed_bigquery and bigquery_client is not None:
@@ -701,8 +906,10 @@ async def seed_shop_demo_data(
 
     summary = {
         "skus": len(skus),
-        "customers": len(customers),
+        "khata_users": len(khata_users),
+        "customers": len(khata_users),
         "invoices": len(invoices),
+        "vendors": len(vendors),
         "quotes": len(quotes),
         "bigquery_sales_rows": bq_rows_count,
     }
