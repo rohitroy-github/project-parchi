@@ -105,7 +105,10 @@
     "whatChange": "What should I change?",
     "retry": "Make it again",
     "sentTo": "Sent to {{supplier}} by {{channel}}",
-    "total": "Total"
+    "total": "Total",
+    "rate": "{{price}} / {{unit}}",
+    "wasRate": "was {{price}}",
+    "cheapest": "Lowest supplier rate picked for each item"
   },
   "status": {
     "sent": "Sent",
@@ -145,7 +148,9 @@
     "inventory": "Inventory",
     "inventoryHint": "What is in stock",
     "orders": "Orders",
-    "ordersHint": "Orders you sent"
+    "ordersHint": "Orders you sent",
+    "quotes": "Quotes",
+    "quotesHint": "Sell surplus to nearby shops"
   },
   "inventory": {
     "title": "Inventory",
@@ -196,7 +201,7 @@
     "perUnit": "{{price}}/{{unit}}"
   },
   "note": {
-    "camera": "Photo of a list or bill",
+    "camera": "Photo of a list",
     "sourceTitle": "Show a handwritten list",
     "takePhoto": "Take a photo",
     "fromGallery": "Choose from gallery",
@@ -214,23 +219,90 @@
     "orderAsk": "Order these items from my list from the cheapest trader: {{list}}",
     "empty": "No items found in this photo. Please take a clearer one.",
     "error": "Couldn't read the photo. Please try again.",
-    "permission": "Camera permission needed"
+    "permission": "Camera permission needed",
+    "editLine": "Edit {{name}}",
+    "editName": "Item",
+    "editNamePlaceholder": "e.g. atta",
+    "editQty": "Quantity",
+    "shopItem": "Item in your shop",
+    "notKept": "Not kept in the shop",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "saveLine": "Done",
+    "addLine": "Add an item",
+    "missing": "Not in your shop: {{list}}. These can be ordered, not added to stock.",
+    "photoMessage": "📷 Photo of my list",
+    "readPrompt": "I read {{count}} items from your list.",
+    "readMissing": "{{count}} not kept in your shop.",
+    "readAsk": "Add them to stock, or order them? Tap a button below or just say it."
   },
   "photo": {
-    "title": "What's in the photo?",
-    "kindNote": "Handwritten list",
-    "kindBill": "Supplier bill",
-    "noteHint": "Read the list, then add it to stock or order it.",
-    "billHint": "Everything on the bill is added to stock straight away."
+    "noteHint": "Read the list, then add it to stock or order it."
   },
-  "bill": {
-    "title": "Supplier bill",
-    "reading": "Reading the bill…",
-    "added": "Added to stock from {{supplier}} ✓",
-    "nothingAdded": "Nothing on this bill matched your stock.",
-    "price": "{{price}} each",
-    "total": "Bill total",
-    "unmatched": "Not added (not stocked here): {{list}}",
-    "error": "Couldn't read the bill. Please try again."
+  "chat": {
+    "openInventory": "See full inventory"
+  },
+  "refill": {
+    "low": "Running low ({{count}}):",
+    "line": "• {{name}}: {{now}} left → order {{order}}",
+    "finding": "Comparing supplier quotes for the cheapest price…",
+    "nothingLow": "Nothing is running low right now. Your stock looks fine ✓",
+    "failed": "Couldn't check your stock. Please try again.",
+    "ask": "Refill order: compare all supplier quotes for these items, pick the cheapest total, stage the order and tell me which supplier is cheapest: {{list}}"
+  },
+  "quotes": {
+    "title": "Quotes",
+    "subtitle": "Sell surplus to shops in {{city}}",
+    "tabSell": "My offers ({{count}})",
+    "tabBuy": "Nearby ({{count}})",
+    "voiceTitle": "Say what you have extra",
+    "voiceExample": "\"50 kilo atta extra hai, 430 rupaye kilo, supplier 440 de raha hai\"",
+    "speak": "Tap to speak",
+    "typePlaceholder": "Or type it here",
+    "manual": "Write it by hand",
+    "myActive": "Your live offers",
+    "emptyMine": "No offers yet. Tell Parchi what you have extra and nearby shops will see it.",
+    "sold": "Sold ({{count}})",
+    "sampleBanner": "These are sample shops. Real offers from shops in {{city}} will show here once the server supports it.",
+    "emptyNearby": "No offers from shops in {{city}} right now.",
+    "available": "{{qty}} {{unit}} available",
+    "perUnit": "{{price}}/{{unit}}",
+    "statusLive": "Live",
+    "statusSold": "Sold",
+    "vsSupplier": "Supplier {{supplier}} — {{amount}}/{{unit}} cheaper",
+    "vsYourCost": "You pay {{supplier}} — save {{amount}}/{{unit}}",
+    "notCheaperThan": "Not cheaper than {{supplier}}",
+    "worth": "Worth {{amount}}",
+    "relist": "Make live again",
+    "markSold": "Mark sold",
+    "whatsappText": "Namaste {{shopkeeper}} ji, I saw your Parchi offer: {{qty}} {{unit}} {{item}} at {{price}}. I would like to buy. — {{shop}}",
+    "call": "Call",
+    "whatsapp": "WhatsApp",
+    "tapToEdit": "Change or delete this offer",
+    "notUnderstood": "Couldn't find the item, quantity and price. Please fill them in.",
+    "oneAtATime": "One item per offer: the first one is filled in. Add the others one by one.",
+    "micFailed": "Couldn't hear that. Try again or type it.",
+    "typeInstead": "Speech isn't available here. Type it instead.",
+    "editTitle": "Change offer",
+    "newTitle": "New offer",
+    "item": "Item",
+    "unit": "Unit",
+    "qty": "How much ({{unit}})",
+    "price": "Your price per {{unit}}",
+    "supplierPrice": "Supplier's price per {{unit}} (optional)",
+    "cheaperBy": "{{amount}}/{{unit}} cheaper than the supplier",
+    "notCheaper": "Not cheaper than the supplier — shops may not buy",
+    "note": "Note (optional), e.g. pickup by evening",
+    "total": "Offer worth",
+    "save": "Offer to nearby shops",
+    "delete": "Delete offer",
+    "need": {
+      "item": "Which item are you offering?",
+      "qty": "How much do you have to sell?",
+      "price": "What is your price per unit?"
+    },
+    "loading": "Loading offers…",
+    "loadFailed": "Couldn't reach the server. Check the internet and try again.",
+    "saveFailed": "Couldn't reach the server, so nothing was saved. Try again."
   }
 }

@@ -20,6 +20,7 @@ import React, {
 } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { KeyValueStore } from '../auth/localAuthService';
+import { log } from '../log';
 import { useOptionalSession } from './SessionProvider';
 import {
   SAMPLE_INVENTORY,
@@ -49,7 +50,11 @@ type Props = {
 const newId = () =>
   `item_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
-export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Props) {
+export function ShopProvider({
+  children,
+  ownerId,
+  storage = AsyncStorage,
+}: Props) {
   const session = useOptionalSession();
   const live = session?.backend.mode === 'live' ? session.backend : null;
   const stockVersion = session?.state.stockVersion ?? 0;
@@ -72,14 +77,12 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
     live.rest
       .getInventory()
       .then(response => {
-        if (alive) dispatch({ type: 'load', items: inventoryFromSkus(response.items) });
+        if (alive)
+          dispatch({ type: 'load', items: inventoryFromSkus(response.items) });
       })
       // Offline or server error: keep what's on screen, but say why.
       .catch(error => {
-        console.error(
-          '[Parchi] Could not load inventory from the server:',
-          error,
-        );
+        log.error('stock', 'could not load inventory from the server', error);
       });
     return () => {
       alive = false;
@@ -122,11 +125,9 @@ export function ShopProvider({ children, ownerId, storage = AsyncStorage }: Prop
      */
     const save = (what: string, write: () => Promise<unknown>) => {
       write()
+        .then(() => log.info('stock', `saved (${what})`))
         .catch(error => {
-          console.error(
-            `[Parchi] Could not save to the server (${what}):`,
-            error,
-          );
+          log.error('stock', `could not save to the server (${what})`, error);
         })
         .finally(reload);
     };

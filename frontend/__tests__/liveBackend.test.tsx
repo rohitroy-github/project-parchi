@@ -469,71 +469,6 @@ test('live: "Stock mein jodo" on a list photo calls the backend, not the agent, 
   expect(screen.getByTestId('inventory-qty-atta_5kg')).toHaveTextContent('8');
 });
 
-test('live: a scanned supplier bill goes to /bills/scan and the stock reloads', async () => {
-  const stock = { items: [sku('cheeni_1kg', 'Sugar / Cheeni', 18, 20)] };
-  const live = fakeLiveBackend(stock);
-  live.backend.rest.scanBill = jest.fn(async () => {
-    stock.items = [sku('cheeni_1kg', 'Sugar / Cheeni', 28, 20)];
-    return {
-      invoice: {
-        invoice_id: 'inv_1',
-        supplier_id: 'gupta_traders',
-        supplier_name: 'Gupta Traders',
-        invoice_date: '2026-12-07',
-        items: [
-          {
-            sku_id: 'cheeni_1kg',
-            sku_name: 'Sugar / Cheeni',
-            qty: 10,
-            unit: 'kg',
-            unit_price_inr: 42,
-          },
-        ],
-        total_inr: 420,
-      },
-      updated_skus: ['cheeni_1kg'],
-      unmatched_items: [],
-    };
-  });
-  await render(
-    <App
-      authService={memoryAuth()}
-      backend={live.backend}
-      audio={fakeAudio()}
-      pickPhoto={async () => ({
-        uri: 'file:///bill.jpg',
-        base64: 'BBBB',
-        mimeType: 'image/jpeg',
-      })}
-      speaker={{ speak: () => {}, stop: () => {} }}
-    />,
-  );
-  await flush();
-  await signUp();
-
-  const loadsBefore = live.getInventory.mock.calls.length;
-  await fireEvent.press(screen.getByTestId('note-camera'));
-  await fireEvent.press(screen.getByTestId('photo-kind-bill'));
-  await fireEvent.press(screen.getByTestId('note-take-photo'));
-  await flush();
-
-  expect(live.backend.rest.scanBill).toHaveBeenCalledWith({
-    uri: 'file:///bill.jpg',
-    base64: 'BBBB',
-    mimeType: 'image/jpeg',
-  });
-  expect(live.backend.rest.readNote).not.toHaveBeenCalled();
-  expect(live.sentText).toEqual([]);
-  expect(screen.queryByTestId('bill-card')).toBeNull();
-  expect(screen.getByText(/Bill total: ₹420/)).toBeTruthy();
-  expect(live.getInventory).toHaveBeenCalledTimes(loadsBefore + 1);
-
-  await openPage(/Inventory/);
-  expect(screen.getByTestId('inventory-qty-cheeni_1kg')).toHaveTextContent(
-    '28',
-  );
-});
-
 async function openPage(name: RegExp) {
   await fireEvent.press(screen.getByTestId('open-menu'));
   await fireEvent.press(screen.getByRole('button', { name }));
@@ -621,7 +556,7 @@ test('live: a failed save is logged in the console, with the reason', async () =
   await flush();
 
   expect(errors).toHaveBeenCalledWith(
-    '[Parchi] Could not save to the server (add "Besan"):',
+    '[Parchi] stock: could not save to the server (add "Besan")',
     expect.objectContaining({ message: expect.stringContaining('bad unit') }),
   );
   // The reload put back the server's list, which doesn't have it.
@@ -727,4 +662,44 @@ test('web points a local-network backend at the page host; public backends stay'
     'http://192.168.1.9:8090',
   ); // phone
   expect(resolveBackendUrl('', 'localhost')).toBe(''); // mock
+});
+
+test('live voice: a typed refill is answered once; a spoken one too (the agent is asked once each)', async () => {
+  const live = fakeLiveBackend({
+    items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 3, 10)],
+  });
+  const spoken: string[] = [];
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      speaker={{ speak: t => void spoken.push(t), stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+
+  await fireEvent.changeText(
+    screen.getByTestId('type-input'),
+    'stock refill karo',
+  );
+  await fireEvent.press(screen.getByTestId('type-send'));
+  await flush();
+  expect(screen.getAllByText(/^Kam stock \(1\):/)).toHaveLength(1);
+  expect(live.sentText).toHaveLength(1);
+  expect(live.sentText[0]).toMatch(/17 L Fortune Mustard Oil 1L$/);
+  // The app's own reply is spoken with the phone's voice, even in live mode.
+  expect(spoken.some(s => s.startsWith('Kam stock (1):'))).toBe(true);
+
+  // Said out loud: it went to the agent as audio; the app still lists what's low.
+  await live.server({
+    type: 'transcript',
+    role: 'user',
+    text: 'stock refill karo',
+    is_final: true,
+  });
+  await flush();
+  expect(screen.getAllByText(/^Kam stock \(1\):/)).toHaveLength(2);
+  expect(live.sentText).toHaveLength(2);
 });

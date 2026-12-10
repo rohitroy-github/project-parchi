@@ -13,6 +13,14 @@ export interface Bubble {
   text: string;
   final: boolean;
   interrupted?: boolean;
+  /** A photo the shopkeeper sent (a handwritten list), shown in the bubble. */
+  image?: string;
+  /** From an earlier visit: shown, never spoken again. */
+  restored?: boolean;
+  /** Written by the app (not the agent): spoken with the phone's voice even in live voice mode. */
+  fromApp?: boolean;
+  /** The shopkeeper's message that the app answered itself (never sent to the agent). */
+  local?: boolean;
 }
 
 export interface SessionState {
@@ -50,7 +58,26 @@ export type SessionAction =
   | { type: 'draft_cancelled'; draftId: string }
   | { type: 'stock_changed' }
   /** A reply the app writes itself (e.g. what a list added to stock). */
-  | { type: 'app_reply'; text: string };
+  | { type: 'app_reply'; text: string }
+  /** The shopkeeper sent a photo of a list. */
+  | { type: 'user_photo'; text: string; image: string }
+  /** What the shopkeeper said that the app answers itself (not sent to the agent). */
+  | { type: 'user_message'; text: string }
+  /** The conversation saved on this phone, put back when the app opens. */
+  | { type: 'restore'; bubbles: Bubble[] };
+
+/** Append a finished bubble, closing any still streaming in. */
+function appendFinal(
+  state: SessionState,
+  bubble: Omit<Bubble, 'id' | 'final'>,
+): SessionState {
+  const closed = state.bubbles.map(b => (b.final ? b : { ...b, final: true }));
+  return {
+    ...state,
+    bubbles: [...closed, { ...bubble, id: state.nextBubbleId, final: true }],
+    nextBubbleId: state.nextBubbleId + 1,
+  };
+}
 
 /**
  * Merge a transcript chunk into the open bubble of the same role.
@@ -189,22 +216,32 @@ export function sessionReducer(
     case 'stock_changed':
       // A REST write (e.g. adding a note to stock) changed stock: refetch it.
       return { ...state, stockVersion: state.stockVersion + 1 };
-    case 'app_reply': {
+    case 'app_reply':
       // Its own finished bubble: never merged into a reply still streaming in.
-      const closed = state.bubbles.map(b =>
-        b.final ? b : { ...b, final: true },
-      );
-      const bubble: Bubble = {
-        id: state.nextBubbleId,
+      return appendFinal(state, {
         role: 'assistant',
         text: action.text,
-        final: true,
-      };
-      return {
-        ...state,
-        bubbles: [...closed, bubble],
-        nextBubbleId: state.nextBubbleId + 1,
-      };
+        fromApp: true,
+      });
+    case 'user_message':
+      return appendFinal(state, {
+        role: 'user',
+        text: action.text,
+        local: true,
+      });
+    case 'user_photo':
+      return appendFinal(state, {
+        role: 'user',
+        text: action.text,
+        image: action.image,
+      });
+    case 'restore': {
+      // Earlier chats go above anything said since the app opened.
+      const bubbles = [...action.bubbles, ...state.bubbles].map((b, i) => ({
+        ...b,
+        id: i + 1,
+      }));
+      return { ...state, bubbles, nextBubbleId: bubbles.length + 1 };
     }
   }
 }

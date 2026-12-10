@@ -106,7 +106,7 @@ test('camera → the list matched to stock → order it at the best price', asyn
   });
 
   await fireEvent.press(
-    screen.getByRole('button', { name: 'List ya bill ki photo' }),
+    screen.getByRole('button', { name: 'Parchi ki photo' }),
   );
   await fireEvent.press(screen.getByTestId('note-take-photo'));
   expect(sources).toEqual(['camera']);
@@ -215,64 +215,6 @@ test('no camera permission shows a hint; backing out does nothing', async () => 
   expect(screen.queryByTestId('note-card')).toBeNull();
 });
 
-test('supplier bill: the backend adds it to stock and the chat says what was added', async () => {
-  const { backend } = await signedInApp(async () => ({
-    uri: 'file:///bill.jpg',
-    base64: 'BBBB',
-    mimeType: 'image/jpeg',
-  }));
-  const scanBill = jest.spyOn(backend.rest, 'scanBill');
-
-  await fireEvent.press(screen.getByTestId('note-camera'));
-  expect(screen.getByText('Photo mein kya hai?')).toBeTruthy();
-  await fireEvent.press(screen.getByTestId('photo-kind-bill'));
-  expect(
-    screen.getByText('Bill ka saara maal turant stock mein jud jayega.'),
-  ).toBeTruthy();
-  await fireEvent.press(screen.getByTestId('note-take-photo'));
-  expect(screen.getByTestId('bill-summary')).toHaveTextContent(
-    'Bill padh raha hoon…',
-  );
-  await flush();
-
-  expect(scanBill).toHaveBeenCalledWith({
-    uri: 'file:///bill.jpg',
-    base64: 'BBBB',
-    mimeType: 'image/jpeg',
-  });
-  // The card closes; what the bill added is a reply in the conversation.
-  expect(screen.queryByTestId('note-card')).toBeNull();
-  expect(screen.queryByTestId('bill-card')).toBeNull();
-  const reply = screen.getByText(/^Gupta Traders ka maal stock mein juda ✓/);
-  expect(reply).toHaveTextContent(/• Sugar \/ Cheeni: \+10 kg, ₹42 per unit/);
-  expect(reply).toHaveTextContent(/Mustard/i);
-  expect(reply).toHaveTextContent(/Bill total: ₹1,160/);
-  expect(reply).toHaveTextContent(
-    /Nahi juda \(yahan nahi rakhte\): Haldiram Bhujia/,
-  );
-});
-
-test("a bill that can't be read says so", async () => {
-  const { backend } = await signedInApp(async () => ({
-    uri: 'file:///bill.jpg',
-    base64: 'BBBB',
-    mimeType: 'image/jpeg',
-  }));
-  const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
-  jest.spyOn(backend.rest, 'scanBill').mockRejectedValueOnce(new Error('500'));
-
-  await fireEvent.press(screen.getByTestId('note-camera'));
-  await fireEvent.press(screen.getByTestId('photo-kind-bill'));
-  await fireEvent.press(screen.getByTestId('note-take-photo'));
-  await flush();
-
-  expect(screen.getByTestId('bill-summary')).toHaveTextContent(
-    'Bill padh nahi paya. Dobara try karein.',
-  );
-  expect(errors).toHaveBeenCalled();
-  errors.mockRestore();
-});
-
 test('noteList writes each line as quantity + item, skipping missing numbers', () => {
   const item = (name: string, qty: number, unit: string): NoteItem => ({
     item: name,
@@ -326,4 +268,104 @@ test('stockedMessage: one line per item (repeats added up), then what was skippe
   expect(
     stockedMessage({ ...result, already_added: true, items: [] }, i18n.t),
   ).toBe('Ye parchi pehle hi stock mein jud chuki hai');
+});
+
+const photo = async () => ({
+  uri: 'file:///note.jpg',
+  base64: 'AAAA',
+  mimeType: 'image/jpeg',
+});
+
+test('✏️ fixes a misread line: maida → chana dal 2 kg, then it goes into stock as corrected', async () => {
+  const { sent, backend } = await signedInApp(photo);
+  const stockNote = jest.spyOn(backend.rest, 'stockNote');
+  await scanNote();
+  // What the shop doesn't keep is spelled out above the buttons.
+  expect(screen.getByTestId('note-missing')).toHaveTextContent(
+    /^Dukaan mein nahi: maida\. /,
+  );
+
+  await fireEvent.press(screen.getByTestId('note-edit-2'));
+  expect(screen.queryByTestId('note-restock')).toBeNull(); // no acting on a half-edit
+  await fireEvent.changeText(screen.getByTestId('note-edit-name'), 'chana dal');
+  await fireEvent.changeText(screen.getByTestId('note-edit-qty'), '2');
+  await fireEvent.press(screen.getByTestId('note-edit-save'));
+
+  const dal = screen.getByTestId('note-item-2');
+  expect(within(dal).getByText('Chana Dal 1 kg')).toBeTruthy();
+  expect(within(dal).getByText('Stock mein: 14 kg')).toBeTruthy();
+  expect(screen.queryByTestId('note-missing')).toBeNull();
+
+  await fireEvent.press(screen.getByTestId('note-restock'));
+  await flush();
+  expect(stockNote).not.toHaveBeenCalled(); // the backend only has the list as read
+  expect(screen.queryByTestId('note-card')).toBeNull();
+  const reply = screen.getByText(/^Stock mein jud gaya ✓/);
+  expect(reply).toHaveTextContent(
+    /Aashirvaad Atta 5 kg: \+2 packet \(ab 8 packet\)/,
+  );
+  expect(reply).toHaveTextContent(/Sugar \/ Cheeni: \+5 kg \(ab 23 kg\)/);
+  expect(reply).toHaveTextContent(/Chana Dal 1 kg: \+2 kg \(ab 16 kg\)/);
+  expect(reply).not.toHaveTextContent(/Nahi joda/);
+  expect(sent).toEqual([]);
+  const inventory = await backend.rest.getInventory();
+  expect(
+    inventory.items.find(s => s.sku_id === 'chana_dal_1kg')?.current_qty,
+  ).toBe(16);
+});
+
+test('a corrected amount, a removed line and an added one are what gets ordered', async () => {
+  const { sent } = await signedInApp(photo);
+  await scanNote();
+
+  // atta: 10 kg → 15 kg = 3 packets of 5 kg
+  await fireEvent.press(screen.getByTestId('note-edit-0'));
+  await fireEvent.changeText(screen.getByTestId('note-edit-qty'), '15');
+  await fireEvent.press(screen.getByTestId('note-edit-save'));
+  expect(
+    within(screen.getByTestId('note-item-0')).getByText(
+      '= 3 packet · Stock mein: 6 packet',
+    ),
+  ).toBeTruthy();
+
+  // cheeni wasn't on the list: remove it
+  await fireEvent.press(screen.getByTestId('note-edit-1'));
+  await fireEvent.press(screen.getByTestId('note-edit-remove'));
+  expect(screen.getByTestId('note-summary')).toHaveTextContent('2 cheezein');
+
+  // the reader missed "kaju 1 kg", which the shop doesn't keep
+  await fireEvent.press(screen.getByTestId('note-add-line'));
+  await fireEvent.changeText(screen.getByTestId('note-edit-name'), 'kaju');
+  await fireEvent.changeText(screen.getByTestId('note-edit-qty'), '1');
+  await fireEvent.press(screen.getByTestId('note-edit-save'));
+  expect(screen.getByTestId('note-missing')).toHaveTextContent(
+    /^Dukaan mein nahi: maida, kaju\. /,
+  );
+
+  await fireEvent.press(screen.getByTestId('note-order'));
+  expect(sent).toEqual([
+    'Parchi ka ye saman best price wale trader se order karo: 3 packet Aashirvaad Atta 5 kg, 100 kg maida, 1 kg kaju',
+  ]);
+});
+
+test('a line can be linked to another shop item, or marked as not kept; Rehne do changes nothing', async () => {
+  await signedInApp(photo);
+  await scanNote();
+
+  await fireEvent.press(screen.getByTestId('note-edit-1'));
+  await fireEvent.press(screen.getByTestId('note-link-none'));
+  await fireEvent.press(screen.getByTestId('note-edit-save'));
+  expect(
+    within(screen.getByTestId('note-item-1')).getByText('Stock mein nahi hai'),
+  ).toBeTruthy();
+  expect(screen.getByTestId('note-missing')).toHaveTextContent(
+    /^Dukaan mein nahi: cheeni, maida\. /,
+  );
+
+  await fireEvent.press(screen.getByTestId('note-edit-0'));
+  await fireEvent.changeText(screen.getByTestId('note-edit-qty'), '99');
+  await fireEvent.press(screen.getByTestId('note-edit-cancel'));
+  expect(
+    within(screen.getByTestId('note-item-0')).getByText('10 kg'),
+  ).toBeTruthy();
 });

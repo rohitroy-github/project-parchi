@@ -20,6 +20,8 @@ import { AuthFlow } from './src/screens/auth/AuthFlow';
 import { SignUpScreen } from './src/screens/auth/SignUpScreen';
 import { MainScreen } from './src/screens/MainScreen';
 import { SessionProvider } from './src/state/SessionProvider';
+import { QuotesProvider } from './src/state/QuotesProvider';
+import type { QuotesApi } from './src/state/quotes';
 import { ShopProvider } from './src/state/ShopProvider';
 import { colors } from './src/theme';
 import type { Recognizer } from './src/voice/recognizer';
@@ -33,6 +35,10 @@ type Props = {
   speaker?: Speaker;
   audio?: AudioIO;
   pickPhoto?: PhotoPicker;
+  /** Sample nearby offers while the server can't share real ones; tests can turn it off. */
+  sampleQuotes?: boolean;
+  /** Tests inject a fake resale-quotes server. */
+  quotesApi?: QuotesApi;
 };
 
 function Gate({
@@ -41,6 +47,8 @@ function Gate({
   speaker,
   audio,
   pickPhoto,
+  sampleQuotes = true,
+  quotesApi,
 }: Omit<Props, 'authService'>) {
   const { state } = useAuth();
   switch (state.status) {
@@ -67,11 +75,23 @@ function Gate({
           shopId={state.profile.shop_id}
         >
           <ShopProvider ownerId={state.user.uid}>
-            <MainScreen
-              recognizer={recognizer}
-              speaker={speaker}
-              pickPhoto={pickPhoto}
-            />
+            <QuotesProvider
+              seller={{
+                shop_id: state.profile.shop_id,
+                shop_name: state.profile.shop_name,
+                shopkeeper_name: state.profile.shopkeeper_name,
+                phone: state.profile.phone,
+                city: state.profile.city,
+              }}
+              samples={sampleQuotes}
+              api={quotesApi}
+            >
+              <MainScreen
+                recognizer={recognizer}
+                speaker={speaker}
+                pickPhoto={pickPhoto}
+              />
+            </QuotesProvider>
           </ShopProvider>
         </SessionProvider>
       );

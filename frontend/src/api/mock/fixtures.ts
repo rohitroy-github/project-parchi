@@ -16,6 +16,8 @@ interface StockRow {
   name: string;
   current_qty: number;
   unit: string;
+  /** How much one packet holds (5 for a 5 kg atta packet); 1 if not set. */
+  pack_size?: number;
   reorder_threshold: number;
   avg_daily_burn: number;
   uplift_note?: string;
@@ -27,6 +29,7 @@ export const INITIAL_STOCK: StockRow[] = [
     name: 'Aashirvaad Atta 5 kg',
     current_qty: 6,
     unit: 'packet',
+    pack_size: 5,
     reorder_threshold: 8,
     avg_daily_burn: 2,
     uplift_note: 'Festival week',

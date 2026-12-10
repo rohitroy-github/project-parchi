@@ -10,6 +10,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -36,6 +37,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { getLanguage, localeFor } from '../i18n';
 import { useSession } from '../state/SessionProvider';
 import type { Bubble } from '../state/session';
+import type { NoteItem, SKU } from '../api/protocol';
 import {
   ACCENT,
   accentShadow,
@@ -58,11 +60,7 @@ import {
   stockedMessage,
   type NoteState,
 } from '../components/NoteCard';
-import { BillCard, billMessage, type BillState } from '../components/BillCard';
-import {
-  PhotoSourceSheet,
-  type PhotoKind,
-} from '../components/PhotoSourceSheet';
+import { PhotoSourceSheet } from '../components/PhotoSourceSheet';
 import { Icon } from '../components/Icon';
 import { MicButton, type MicState } from '../components/MicButton';
 import { SuggestionChip } from '../components/SuggestionChip';
@@ -72,6 +70,11 @@ import {
   type RecognizerError,
 } from '../voice/recognizer';
 import { createSpeaker, type Speaker } from '../voice/speaker';
+import { log } from '../log';
+import { asksForInventory } from '../state/inventoryQuestion';
+import { asksForRefill, noteAnswer } from '../state/chatIntents';
+import { refillPlan } from '../state/refill';
+import { formatQty } from '../format';
 
 type Props = {
   /** Tests inject fakes; the app uses the phone's recognizer and voice. */
@@ -81,6 +84,8 @@ type Props = {
   pickPhoto?: PhotoPicker;
   /** Shows ☰ left of the shop icon; opens the menu (Inventory, Orders). */
   onOpenMenu?: () => void;
+  /** Opens the Inventory page; asking about the whole stock shows a button for it. */
+  onOpenInventory?: () => void;
 };
 
 const CHIP_KEYS = ['chips.order', 'chips.attaQuery', 'chips.udhaar'] as const;
@@ -90,6 +95,7 @@ export function VoiceHomeScreen({
   speaker: injectedSpk,
   pickPhoto = pickNotePhoto,
   onOpenMenu,
+  onOpenInventory,
 }: Props) {
   const { t } = useTranslation();
   const auth = useAuth();
@@ -116,10 +122,16 @@ export function VoiceHomeScreen({
   const [closedDraftId, setClosedDraftId] = useState<string | null>(null);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [note, setNote] = useState<NoteState | null>(null);
-  const [photoKind, setPhotoKind] = useState<PhotoKind>('note');
-  const [bill, setBill] = useState<BillState | null>(null);
+  /** The shop's items, so a corrected list line can be linked to one. */
+  const [skus, setSkus] = useState<SKU[]>([]);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const spoken = useRef(new Set<number>());
+  /** The latest answerLocally, for listeners set up once (speech-to-text). */
+  const answerLocallyRef = useRef<(text: string, shown: boolean) => boolean>(
+    () => false,
+  );
+  /** Live voice: user messages already checked for things the app answers itself. */
+  const checkedVoice = useRef(new Set<number>());
 
   // ---- speech-to-text → text_input ----
   useEffect(() => {
@@ -134,9 +146,10 @@ export function VoiceHomeScreen({
       recognizer.onFinal(text => {
         setPartial('');
         setListening(false);
-        actions.sendText(text);
+        if (!answerLocallyRef.current(text, false)) actions.sendText(text);
       }),
       recognizer.onError(kind => {
+        log.warn('mic', `speech recognition stopped: ${kind}`);
         setListening(false);
         setPartial('');
         setHint(errorText[kind]);
@@ -182,6 +195,7 @@ export function VoiceHomeScreen({
       return;
     }
     if (!recognizer.available) {
+      log.warn('mic', 'speech recognition is not available on this device');
       setHint(t('voice.micUnavailable'));
       return;
     }
@@ -195,30 +209,8 @@ export function VoiceHomeScreen({
     setHint(null);
     speaker.stop();
     audio.flush(); // a new question cuts off the old answer
+    if (answerLocally(clean, false)) return;
     actions.sendText(clean);
-  };
-
-  // ---- photo of a supplier bill → the backend adds it to stock → what it added ----
-  const scanBill = async (source: PhotoSource) => {
-    setPhotoSheet(false);
-    setHint(null);
-    const photo = await pickPhoto(source);
-    if (photo === 'denied') {
-      setHint(t('note.permission'));
-      return;
-    }
-    if (!photo) return;
-    setNote(null);
-    setBill({ status: 'reading', uri: photo.uri });
-    try {
-      const result = await actions.scanBill(photo);
-      // Done: close the card and say what the bill added in the chat.
-      setBill(null);
-      actions.addReply(billMessage(result, t));
-    } catch (error) {
-      console.error('[Parchi] Could not scan the bill:', error);
-      setBill({ status: 'error', uri: photo.uri });
-    }
   };
 
   // ---- photo of a handwritten list → what it says → add to stock / order ----
@@ -227,23 +219,56 @@ export function VoiceHomeScreen({
     setHint(null);
     const photo = await pickPhoto(source);
     if (photo === 'denied') {
+      log.warn('note', 'camera or photo permission denied');
       setHint(t('note.permission'));
       return;
     }
     if (!photo) return;
-    setBill(null);
+    // The photo is the shopkeeper's message; the list card follows it.
+    actions.addPhoto(photo.uri, t('note.photoMessage'));
     setNote({ status: 'reading', uri: photo.uri });
     try {
       const result = await backend.rest.readNote(photo);
+      log.info(
+        'note',
+        `list read: ${result.items.length} lines, ${result.unmatched_items.length} not stocked`,
+      );
       setNote({
         status: 'ready',
         uri: photo.uri,
         noteId: result.note_id,
         items: result.items,
       });
-    } catch {
+      // Ask what to do next, in the chat and out loud; answer by voice or the buttons.
+      if (result.items.length > 0) {
+        const missing = result.items.filter(i => i.sku_id === null).length;
+        actions.addReply(
+          [
+            t('note.readPrompt', { count: result.items.length }),
+            missing > 0 ? t('note.readMissing', { count: missing }) : null,
+            t('note.readAsk'),
+          ]
+            .filter(Boolean)
+            .join(' '),
+        );
+      }
+    } catch (error) {
+      log.error('note', 'could not read the list photo', error);
       setNote({ status: 'error', uri: photo.uri });
+      return;
     }
+    // For corrections: the shop's items as they are now.
+    backend.rest
+      .getInventory()
+      .then(response => setSkus(response.items))
+      .catch(error =>
+        log.warn('note', 'could not load shop items for corrections', error),
+      );
+  };
+  const editNote = (items: NoteItem[]) => {
+    if (note?.status !== 'ready') return;
+    log.info('note', `list corrected: ${items.length} lines`);
+    setNote({ ...note, items, edited: true, addFailed: false });
   };
   // Add to stock goes straight to the backend, which adds each list only once
   // (not through the agent, which could add it again item by item). Order asks
@@ -253,7 +278,10 @@ export function VoiceHomeScreen({
     const current = note;
     setNote({ ...current, adding: true, addFailed: false });
     try {
-      const result = await actions.stockNote(current.noteId);
+      // As read → the backend adds it once; corrected → added item by item as corrected.
+      const result = current.edited
+        ? await actions.stockEditedNote(current.noteId, current.items)
+        : await actions.stockNote(current.noteId);
       // The list is done: close the card and say what was added in the chat.
       setNote(null);
       actions.addReply(stockedMessage(result, t));
@@ -267,14 +295,96 @@ export function VoiceHomeScreen({
     setNote(null);
   };
 
+  // ---- "stock refill karo": the items running low → the agent finds the cheapest suppliers ----
+  const startRefill = async () => {
+    let skus;
+    try {
+      skus = (await backend.rest.getInventory()).items;
+    } catch (error) {
+      log.error('stock', 'refill: could not load the stock', error);
+      actions.addReply(t('refill.failed'));
+      return;
+    }
+    const plan = refillPlan(skus);
+    log.info('stock', `refill: ${plan.length} items running low`);
+    if (plan.length === 0) {
+      actions.addReply(t('refill.nothingLow'));
+      return;
+    }
+    actions.addReply(
+      [
+        t('refill.low', { count: plan.length }),
+        ...plan.map(line =>
+          t('refill.line', {
+            name: line.name,
+            now: formatQty(line.current_qty, line.unit),
+            order: formatQty(line.order_qty, line.unit),
+          }),
+        ),
+        t('refill.finding'),
+      ].join('\n'),
+    );
+    actions.askAgent(
+      t('refill.ask', {
+        list: plan
+          .map(line => `${formatQty(line.order_qty, line.unit)} ${line.name}`)
+          .join(', '),
+      }),
+    );
+  };
+
+  /**
+   * Things the app answers itself instead of the agent. `shown`: the message is
+   * already in the chat (live voice); otherwise it's added. True = handled.
+   */
+  const answerLocally = (text: string, shown: boolean): boolean => {
+    const show = () => {
+      if (!shown) actions.addUserMessage(text);
+    };
+    if (note?.status === 'ready' && !note.adding) {
+      const answer = noteAnswer(text);
+      if (answer) {
+        show();
+        if (answer === 'stock') void restockNote();
+        else orderNote();
+        return true;
+      }
+    }
+    if (asksForRefill(text)) {
+      show();
+      void startRefill();
+      return true;
+    }
+    return false;
+  };
+  useEffect(() => {
+    answerLocallyRef.current = answerLocally;
+  });
+
+  // Live voice: what was said went to the agent already; the app still acts on
+  // the things it handles (list prompt answers, refill).
+  const lastUser = [...state.bubbles]
+    .reverse()
+    .find(b => b.role === 'user' && b.final && !b.image && !b.restored);
+  // Only what was said to the agent: a message the app answered is done.
+  const lastVoice = lastUser && !lastUser.local ? lastUser : undefined;
+  useEffect(() => {
+    if (!liveVoice || !lastVoice || checkedVoice.current.has(lastVoice.id)) {
+      return;
+    }
+    checkedVoice.current.add(lastVoice.id);
+    answerLocallyRef.current(lastVoice.text, true);
+  }, [liveVoice, lastVoice]);
+
   // ---- speak each finished reply once (live voice plays Gemini's audio instead) ----
   const last: Bubble | undefined = state.bubbles[state.bubbles.length - 1];
   useEffect(() => {
     if (
-      !liveVoice &&
+      (!liveVoice || last?.fromApp) &&
       last &&
       last.role === 'assistant' &&
       last.final &&
+      !last.restored &&
       !spoken.current.has(last.id)
     ) {
       spoken.current.add(last.id);
@@ -287,7 +397,7 @@ export function VoiceHomeScreen({
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
-  }, [state.bubbles.length, partial, state.draft, note, bill]);
+  }, [state.bubbles.length, partial, state.draft, note]);
 
   // Tap or voice "haan" both end in lastDispatchedDraftId, so both show the card.
   const sentDraftId =
@@ -295,7 +405,18 @@ export function VoiceHomeScreen({
       ? state.lastDispatchedDraftId
       : null;
 
-  const waitingForReply = last?.role === 'user';
+  // "Inventory mei kya kya hai?" → a button to the Inventory page under the
+  // reply (under the question while the reply is on its way).
+  const inventoryButtonAfter = useMemo(
+    () =>
+      onOpenInventory
+        ? inventoryTurnEnds(state.bubbles)
+        : new Map<number, number>(),
+    [state.bubbles, onOpenInventory],
+  );
+
+  // A photo isn't a question to the agent: its card answers it.
+  const waitingForReply = last?.role === 'user' && !last.image;
   const micOpen = listening || streaming;
   const micState: MicState = micOpen
     ? 'listening'
@@ -434,7 +555,7 @@ export function VoiceHomeScreen({
         ) : (
           state.bubbles.map(b => {
             const mine = b.role === 'user';
-            return (
+            return [
               <Animated.View
                 key={b.id}
                 entering={FadeInDown.duration(260)}
@@ -447,6 +568,15 @@ export function VoiceHomeScreen({
                     mine ? styles.bubbleMine : styles.bubbleTheirs,
                   ]}
                 >
+                  {b.image ? (
+                    <Image
+                      source={{ uri: b.image }}
+                      style={styles.bubbleImage}
+                      resizeMode="cover"
+                      accessibilityIgnoresInvertColors
+                      testID={`bubble-photo-${b.id}`}
+                    />
+                  ) : null}
                   <Text
                     style={[
                       styles.bubbleText,
@@ -471,8 +601,38 @@ export function VoiceHomeScreen({
                     />
                   </Pressable>
                 ) : null}
-              </Animated.View>
-            );
+              </Animated.View>,
+              inventoryButtonAfter.has(b.id) && onOpenInventory ? (
+                <Animated.View
+                  key={`inventory-${inventoryButtonAfter.get(b.id)}`}
+                  entering={FadeInDown.duration(260)}
+                  layout={LinearTransition.duration(240)}
+                  style={[styles.row, styles.rowTheirs]}
+                >
+                  <Pressable
+                    onPress={onOpenInventory}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('chat.openInventory')}
+                    style={styles.inventoryButton}
+                    testID="chat-open-inventory"
+                  >
+                    <Icon
+                      name="package"
+                      size={18}
+                      color={colors.marigoldDeep}
+                    />
+                    <Text style={styles.inventoryButtonText}>
+                      {t('chat.openInventory')}
+                    </Text>
+                    <Icon
+                      name="arrow-right"
+                      size={16}
+                      color={colors.marigoldDeep}
+                    />
+                  </Pressable>
+                </Animated.View>
+              ) : null,
+            ];
           })
         )}
         {partial ? (
@@ -492,18 +652,12 @@ export function VoiceHomeScreen({
           >
             <NoteCard
               note={note}
+              skus={skus}
+              onChange={editNote}
               onRestock={() => void restockNote()}
               onOrder={orderNote}
               onClose={() => setNote(null)}
             />
-          </Animated.View>
-        ) : null}
-        {bill ? (
-          <Animated.View
-            entering={FadeInDown.duration(300)}
-            style={styles.cardSlot}
-          >
-            <BillCard bill={bill} onClose={() => setBill(null)} />
           </Animated.View>
         ) : null}
         {draft ? (
@@ -597,15 +751,30 @@ export function VoiceHomeScreen({
       </View>
       <PhotoSourceSheet
         visible={photoSheet}
-        kind={photoKind}
-        onKindChange={setPhotoKind}
-        onPick={source =>
-          void (photoKind === 'bill' ? scanBill(source) : readNote(source))
-        }
+        onPick={source => void readNote(source)}
         onClose={() => setPhotoSheet(false)}
       />
     </SafeAreaView>
   );
+}
+
+/**
+ * For each question about the whole stock, the bubble that ends its turn (its
+ * last reply, or the question itself until a reply comes) → the question's id.
+ * The button keeps the question's id as its key, so it moves down as the reply
+ * streams in instead of appearing twice.
+ */
+export function inventoryTurnEnds(bubbles: Bubble[]): Map<number, number> {
+  const ends = new Map<number, number>();
+  let question: number | null = null;
+  bubbles.forEach((b, i) => {
+    if (b.role === 'user') question = asksForInventory(b.text) ? b.id : null;
+    const next = bubbles[i + 1];
+    if (question !== null && (!next || next.role === 'user')) {
+      ends.set(b.id, question);
+    }
+  });
+  return ends;
 }
 
 /** Three dots that bob while Parchi works out a reply (gluestack Chat). */
@@ -782,6 +951,13 @@ const styles = StyleSheet.create({
     color: colors.ink,
   },
   bubbleTextMine: { color: colors.onAccent },
+  bubbleImage: {
+    width: 200,
+    height: 150,
+    borderRadius: 12,
+    marginBottom: 6,
+    backgroundColor: colors.wash,
+  },
   partial: {
     fontSize: 17,
     lineHeight: 23,
@@ -810,6 +986,22 @@ const styles = StyleSheet.create({
     backgroundColor: colors.inkMuted,
   },
   cardSlot: { paddingHorizontal: 14, marginTop: space.md },
+  inventoryButton: {
+    minHeight: touch.min,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: 22,
+    backgroundColor: colors.wash,
+    borderWidth: 1,
+    borderColor: colors.marigold,
+  },
+  inventoryButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.marigoldDeep,
+  },
 
   // Bottom: mic + composer
   bottom: {

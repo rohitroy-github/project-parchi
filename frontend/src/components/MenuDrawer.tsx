@@ -1,8 +1,8 @@
 /**
  * MenuDrawer — after the gluestack Drawer: a panel slides in from the left
  * over a dimmed backdrop. Tap the backdrop, ✕ or the phone's back button to
- * close. Lists the app's pages (Bolo · Inventory · Orders), the language
- * switch and Log out.
+ * close. Lists the app's pages (Bolo · Inventory · Orders · Quotes), the
+ * language switch and Log out.
  */
 import React, { useEffect, useState } from 'react';
 import {
@@ -28,12 +28,13 @@ import { colors, overlay, radius, space, touch } from '../theme';
 import { Icon, type IconName } from './Icon';
 import { LanguageDropdown } from './LanguageDropdown';
 
-export type MenuPage = 'home' | 'inventory' | 'orders';
+export type MenuPage = 'home' | 'inventory' | 'orders' | 'quotes';
 
 const PAGES: { page: MenuPage; icon: IconName }[] = [
   { page: 'home', icon: 'mic' },
   { page: 'inventory', icon: 'package' },
   { page: 'orders', icon: 'orders' },
+  { page: 'quotes', icon: 'payments' },
 ];
 
 const OPEN_MS = 240;
@@ -101,6 +102,7 @@ export function MenuDrawer({
     home: { title: t('menu.home'), hint: t('menu.homeHint') },
     inventory: { title: t('menu.inventory'), hint: t('menu.inventoryHint') },
     orders: { title: t('menu.orders'), hint: t('menu.ordersHint') },
+    quotes: { title: t('menu.quotes'), hint: t('menu.quotesHint') },
   };
 
   return (

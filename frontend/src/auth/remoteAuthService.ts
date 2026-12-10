@@ -9,6 +9,7 @@
  * with GET /auth/me on start, and still opens the app offline.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { log, reasonOf } from '../log';
 import { AUTH_ERROR_KEYS, GENERIC_AUTH_ERROR } from './errors';
 import type { KeyValueStore } from './localAuthService';
 import type { AuthErrorKey, AuthService, AuthUser, ShopProfile } from './types';
@@ -85,12 +86,19 @@ export function createRemoteAuthService(
   const writeSession = (session: StoredSession) =>
     storage.setItem(SESSION_KEY, JSON.stringify(session));
 
-  /** JSON request; a network failure becomes `auth.error.network`. */
+  /**
+   * JSON request; a network failure becomes `auth.error.network`. Logged as
+   * "POST /login → 401 (auth.error.wrongCredentials)": never the body, which
+   * holds the password, nor the token.
+   */
   async function call<T>(
     path: string,
     init: RequestInit & { token?: string } = {},
   ): Promise<T> {
     const { token, ...rest } = init;
+    const shown = path.startsWith('/profile/') ? '/profile/…' : path;
+    const request = `${rest.method ?? 'GET'} ${shown}`;
+    const started = Date.now();
     let response: Response;
     try {
       response = await deps.fetch(`${auth}${path}`, {
@@ -100,16 +108,25 @@ export function createRemoteAuthService(
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
       });
-    } catch {
+    } catch (error) {
+      log.error(
+        'auth',
+        `${request} → no response from ${auth} (${reasonOf(error)})`,
+      );
       throw new AuthRequestError(0, 'auth.error.network');
     }
+    const took = `${Date.now() - started} ms`;
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new AuthRequestError(
-        response.status,
-        errorKeyOf(response.status, body),
+      const key = errorKeyOf(response.status, body);
+      // A wrong password is the user's slip; a 5xx is the server's.
+      (response.status >= 500 ? log.error : log.warn)(
+        'auth',
+        `${request} → ${response.status} (${took}, ${key})`,
       );
+      throw new AuthRequestError(response.status, key);
     }
+    log.info('auth', `${request} → ${response.status} (${took})`);
     return body as T;
   }
 
@@ -144,6 +161,7 @@ export function createRemoteAuthService(
             user: userOf(fresh.user),
             profile: { ...fresh.profile, shop_id: fresh.shop_id },
           });
+          log.info('auth', `still logged in (shop ${fresh.shop_id})`);
           return userOf(fresh.user);
         } catch (error) {
           // Token no longer valid (401) or account gone (404) → signed out.
@@ -152,9 +170,17 @@ export function createRemoteAuthService(
             error instanceof AuthRequestError &&
             (error.status === 401 || error.status === 404)
           ) {
+            log.warn(
+              'auth',
+              `saved login is no longer valid (${error.status}), logged out`,
+            );
             await storage.removeItem(SESSION_KEY).catch(() => {});
             return null;
           }
+          log.warn(
+            'auth',
+            `couldn't check the saved login (${reasonOf(error)}); keeping it`,
+          );
           return session.user;
         }
       })()
@@ -189,9 +215,11 @@ export function createRemoteAuthService(
           }),
         });
         const { user, profile } = await startSession(response);
+        log.info('auth', `signed up: new shop ${response.shop_id}`);
         notify(user);
         return { ok: true, user, profile };
       } catch (error) {
+        log.warn('auth', `sign-up failed (${failed(error).messageKey})`);
         return { ok: false, messageKey: failed(error).messageKey };
       }
     },
@@ -203,9 +231,11 @@ export function createRemoteAuthService(
           body: JSON.stringify({ email: email.trim(), password }),
         });
         const { user } = await startSession(response);
+        log.info('auth', `logged in (shop ${response.shop_id})`);
         notify(user);
         return { ok: true, user };
       } catch (error) {
+        log.warn('auth', `login failed (${failed(error).messageKey})`);
         return failed(error);
       }
     },
@@ -218,6 +248,7 @@ export function createRemoteAuthService(
 
     async signOut() {
       await storage.removeItem(SESSION_KEY).catch(() => {});
+      log.info('auth', 'logged out');
       notify(null);
     },
 

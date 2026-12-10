@@ -105,7 +105,10 @@
     "whatChange": "Kya badalna hai?",
     "retry": "Phir se banao",
     "sentTo": "{{supplier}} ko {{channel}} se bhej diya",
-    "total": "Kul"
+    "total": "Kul",
+    "rate": "{{price}} / {{unit}}",
+    "wasRate": "pehle {{price}}",
+    "cheapest": "Har cheez ka sabse sasta supplier rate chuna"
   },
   "status": {
     "sent": "Bheja gaya",
@@ -145,7 +148,9 @@
     "inventory": "Inventory",
     "inventoryHint": "Maal kitna hai",
     "orders": "Orders",
-    "ordersHint": "Bheje gaye order"
+    "ordersHint": "Bheje gaye order",
+    "quotes": "Quotes",
+    "quotesHint": "Aas-paas ki dukaanon ko maal becho"
   },
   "inventory": {
     "title": "Inventory",
@@ -196,7 +201,7 @@
     "perUnit": "{{price}}/{{unit}}"
   },
   "note": {
-    "camera": "List ya bill ki photo",
+    "camera": "Parchi ki photo",
     "sourceTitle": "Likhi hui parchi dikhao",
     "takePhoto": "Photo khincho",
     "fromGallery": "Gallery se chuno",
@@ -214,23 +219,90 @@
     "orderAsk": "Parchi ka ye saman best price wale trader se order karo: {{list}}",
     "empty": "Is photo mein koi saman nahi mila. Saaf photo lijiye.",
     "error": "Photo padh nahi paaye. Phir se koshish kariye.",
-    "permission": "Camera ki permission chahiye"
+    "permission": "Camera ki permission chahiye",
+    "editLine": "{{name}} theek karo",
+    "editName": "Saman",
+    "editNamePlaceholder": "jaise atta",
+    "editQty": "Kitna",
+    "shopItem": "Dukaan ka item",
+    "notKept": "Dukaan mein nahi rakhte",
+    "remove": "Hatao",
+    "cancel": "Rehne do",
+    "saveLine": "Ho gaya",
+    "addLine": "Item jodo",
+    "missing": "Dukaan mein nahi: {{list}}. Inka order ho sakta hai, stock mein nahi judenge.",
+    "photoMessage": "📷 Meri parchi ki photo",
+    "readPrompt": "Parchi mein {{count}} cheezein mili.",
+    "readMissing": "{{count}} dukaan mein nahi rakhte.",
+    "readAsk": "Stock mein jodun ya order karun? Neeche button dabaiye ya bol dijiye."
   },
   "photo": {
-    "title": "Photo mein kya hai?",
-    "kindNote": "Haath ki list",
-    "kindBill": "Trader ka bill",
-    "noteHint": "List padhkar stock mein jodo ya order karo.",
-    "billHint": "Bill ka saara maal turant stock mein jud jayega."
+    "noteHint": "List padhkar stock mein jodo ya order karo."
   },
-  "bill": {
-    "title": "Trader ka bill",
-    "reading": "Bill padh raha hoon…",
-    "added": "{{supplier}} ka maal stock mein juda ✓",
-    "nothingAdded": "Is bill ka koi item aapke stock se match nahi hua.",
-    "price": "{{price}} per unit",
-    "total": "Bill total",
-    "unmatched": "Nahi juda (yahan nahi rakhte): {{list}}",
-    "error": "Bill padh nahi paya. Dobara try karein."
+  "chat": {
+    "openInventory": "Poori inventory dekho"
+  },
+  "refill": {
+    "low": "Kam stock ({{count}}):",
+    "line": "• {{name}}: {{now}} bacha → {{order}} mangwana hai",
+    "finding": "Sabse sasta supplier dhoond raha hoon…",
+    "nothingLow": "Abhi koi cheez kam nahi hai. Stock theek hai ✓",
+    "failed": "Stock check nahi ho paaya. Phir se koshish kariye.",
+    "ask": "Refill order: in cheezon ke liye saare supplier quotes compare karo, sabse sasta total chuno, order draft banao aur batao sabse sasta supplier kaun hai: {{list}}"
+  },
+  "quotes": {
+    "title": "Quotes",
+    "subtitle": "{{city}} ki dukaanon ko extra maal becho",
+    "tabSell": "Mere offer ({{count}})",
+    "tabBuy": "Aas-paas ({{count}})",
+    "voiceTitle": "Extra maal bol dijiye",
+    "voiceExample": "\"50 kilo atta extra hai, 430 rupaye kilo, supplier 440 de raha hai\"",
+    "speak": "Dabakar boliye",
+    "typePlaceholder": "Ya yahan likh dijiye",
+    "manual": "Haath se likho",
+    "myActive": "Aapke chalu offer",
+    "emptyMine": "Abhi koi offer nahi. Parchi ko bataiye kya extra hai — aas-paas ki dukaanein dekh lengi.",
+    "sold": "Bik gaye ({{count}})",
+    "sampleBanner": "Ye sample dukaanein hain. Server taiyaar hone par {{city}} ki asli dukaanon ke offer yahan dikhenge.",
+    "emptyNearby": "Abhi {{city}} ki kisi dukaan ka offer nahi hai.",
+    "available": "{{qty}} {{unit}} uplabdh",
+    "perUnit": "{{price}}/{{unit}}",
+    "statusLive": "Chalu",
+    "statusSold": "Bik gaya",
+    "vsSupplier": "Supplier {{supplier}} — {{amount}}/{{unit}} sasta",
+    "vsYourCost": "Aap {{supplier}} dete ho — {{amount}}/{{unit}} bachat",
+    "notCheaperThan": "{{supplier}} se sasta nahi",
+    "worth": "Kul {{amount}}",
+    "relist": "Phir se chalu karo",
+    "markSold": "Bik gaya",
+    "whatsappText": "Namaste {{shopkeeper}} ji, Parchi par aapka offer dekha: {{qty}} {{unit}} {{item}} {{price}} mein. Mujhe lena hai. — {{shop}}",
+    "call": "Call",
+    "whatsapp": "WhatsApp",
+    "tapToEdit": "Offer badlo ya hatao",
+    "notUnderstood": "Cheez, matra aur rate nahi mila. Bhar dijiye.",
+    "oneAtATime": "Ek offer mein ek cheez: pehli bhar di hai. Baaki ek-ek karke jodiye.",
+    "micFailed": "Sunai nahi diya. Phir boliye ya likh dijiye.",
+    "typeInstead": "Yahan bolkar nahi ho sakta. Likh dijiye.",
+    "editTitle": "Offer badlo",
+    "newTitle": "Naya offer",
+    "item": "Cheez",
+    "unit": "Unit",
+    "qty": "Kitna ({{unit}})",
+    "price": "Aapka rate prati {{unit}}",
+    "supplierPrice": "Supplier ka rate prati {{unit}} (zaroori nahi)",
+    "cheaperBy": "Supplier se {{amount}}/{{unit}} sasta",
+    "notCheaper": "Supplier se sasta nahi — dukaanein shayad na lein",
+    "note": "Note (zaroori nahi), jaise shaam tak le jaayein",
+    "total": "Offer ki keemat",
+    "save": "Aas-paas ki dukaanon ko offer karo",
+    "delete": "Offer hatao",
+    "need": {
+      "item": "Kaunsi cheez bechni hai?",
+      "qty": "Kitna maal bechna hai?",
+      "price": "Aapka rate kya hai?"
+    },
+    "loading": "Offer aa rahe hain…",
+    "loadFailed": "Server se jud nahi paaye. Internet dekhkar phir koshish kijiye.",
+    "saveFailed": "Server se jud nahi paaye, kuch save nahi hua. Phir koshish kijiye."
   }
 }

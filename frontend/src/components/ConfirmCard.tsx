@@ -107,7 +107,23 @@ export function ConfirmCard(props: Props) {
                   {formatQty(item.qty, item.unit)}
                 </Text>
               </View>
-              <Text style={styles.itemName}>{item.sku_name}</Text>
+              <View style={styles.flex}>
+                <Text style={styles.itemName}>{item.sku_name}</Text>
+                <Text
+                  style={styles.rate}
+                  testID={`confirm-rate-${item.sku_id}`}
+                >
+                  {t('confirm.rate', {
+                    price: formatInr(item.unit_price_inr),
+                    unit: item.unit,
+                  })}
+                  {item.last_price_inr > item.unit_price_inr
+                    ? ` · ${t('confirm.wasRate', {
+                        price: formatInr(item.last_price_inr),
+                      })}`
+                    : ''}
+                </Text>
+              </View>
               <Text style={styles.figure}>
                 {formatInr(item.line_total_inr)}
               </Text>
@@ -121,6 +137,11 @@ export function ConfirmCard(props: Props) {
         <Text style={styles.total} testID="confirm-total">
           {formatInr(draft.total_inr)}
         </Text>
+      </View>
+      {/* The backend picks each item's lowest supplier quote: say so. */}
+      <View style={styles.cheapest} testID="confirm-cheapest">
+        <Icon name="check" size={15} color={colors.marigoldDeep} />
+        <Text style={styles.cheapestText}>{t('confirm.cheapest')}</Text>
       </View>
       {draft.total_savings_inr > 0 ? (
         <View style={styles.savings}>
@@ -222,11 +243,17 @@ const styles = StyleSheet.create({
     ...tabularNums,
   },
   itemName: {
-    flex: 1,
     fontSize: 15,
     fontWeight: '600',
     letterSpacing: -0.2,
     color: colors.ink,
+  },
+  rate: { marginTop: 1, fontSize: 12.5, color: colors.inkMuted },
+  cheapest: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cheapestText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: colors.marigoldDeep,
   },
   figure: {
     fontSize: 15,

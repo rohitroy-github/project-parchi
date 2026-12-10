@@ -20,6 +20,7 @@ import type { Speaker } from '../voice/speaker';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { OrderDetailScreen } from './orders/OrderDetailScreen';
 import { OrdersScreen } from './orders/OrdersScreen';
+import { QuotesScreen } from './quotes/QuotesScreen';
 import { VoiceHomeScreen } from './VoiceHomeScreen';
 
 type Route = { name: MenuPage } | { name: 'order'; id: string };
@@ -107,6 +108,7 @@ export function MainScreen({ recognizer, speaker, pickPhoto }: Props) {
           speaker={speaker}
           pickPhoto={pickPhoto}
           onOpenMenu={openMenu}
+          onOpenInventory={() => navigate('inventory')}
         />
       </View>
 
@@ -117,6 +119,9 @@ export function MainScreen({ recognizer, speaker, pickPhoto }: Props) {
           style={[StyleSheet.absoluteFill, styles.page]}
         >
           {route.name === 'inventory' ? <InventoryScreen onOpenMenu={openMenu} /> : null}
+          {route.name === 'quotes' ? (
+            <QuotesScreen onOpenMenu={openMenu} recognizer={recognizer} />
+          ) : null}
           {route.name === 'orders' ? (
             <OrdersScreen
               orders={orders}

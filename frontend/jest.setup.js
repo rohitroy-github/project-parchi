@@ -57,3 +57,8 @@ jest.mock('lucide-react-native', () => {
     },
   );
 });
+
+// The app logs every normal step with console.info ("[Parchi] api: GET … → 200").
+// Keep test output to warnings and errors; tests that check the steps read
+// console.info's calls (clear them first).
+global.console.info = jest.fn();

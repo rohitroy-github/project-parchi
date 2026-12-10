@@ -35,6 +35,12 @@ if (!i18n.isInitialized) {
     interpolation: { escapeValue: false }, // React already escapes
     react: { useSuspense: false },
   });
+} else {
+  // Hot reload after a JSON edit: i18next keeps its first copy of the strings,
+  // so new keys would show as raw "quotes.title" until a full restart.
+  for (const [lang, bundle] of Object.entries(resources)) {
+    i18n.addResourceBundle(lang, 'translation', bundle.translation, true, true);
+  }
 }
 
 let chosen = false;

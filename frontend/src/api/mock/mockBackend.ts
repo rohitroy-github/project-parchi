@@ -69,7 +69,7 @@ function toSku(row: (typeof INITIAL_STOCK)[number]): SKU {
     unit: (['kg', 'L', 'packet', 'piece'].includes(row.unit)
       ? row.unit
       : 'piece') as SkuUnit,
-    pack_size: 1,
+    pack_size: row.pack_size ?? 1,
     current_qty: row.current_qty,
     reorder_threshold: row.reorder_threshold,
     avg_daily_burn: row.avg_daily_burn,
