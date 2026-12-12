@@ -7,7 +7,6 @@ import base64
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -352,51 +351,69 @@ def test_bill_scan_json_and_multipart(
 
     monkeypatch.setattr(clerk_tools, "extract_bill_with_gemini", _fake_ocr)
 
-    created_local_files: list[Path] = []
-    try:
-        # 1. JSON {"image_b64": ...}
-        image_b64 = base64.b64encode(raw_bytes).decode("ascii")
-        json_resp = api_ctx.client.post(
-            f"/api/v1/shops/{demo_shop_id}/bills/scan",
-            json={"image_b64": image_b64},
-        )
-        assert json_resp.status_code == 200
-        json_body = json_resp.json()
-        inv_id_1 = json_body["invoice"]["invoice_id"]
-        created_local_files.append(Path("/tmp/parchi_bills") / demo_shop_id / f"{inv_id_1}.jpg")
-        assert inv_id_1.startswith("inv_")
-        assert json_body["invoice"]["supplier_name"] == "Sharma Wholesale"
-        assert json_body["invoice"]["total_inr"] == 1605.0
-        assert json_body["updated_skus"] == ["mustard_oil_1l", "cheeni_1kg"]
+    # 1. JSON {"image_b64": ...}
+    image_b64 = base64.b64encode(raw_bytes).decode("ascii")
+    json_resp = api_ctx.client.post(
+        f"/api/v1/shops/{demo_shop_id}/bills/scan",
+        json={"image_b64": image_b64},
+    )
+    assert json_resp.status_code == 200
+    json_body = json_resp.json()
+    inv_id_1 = json_body["invoice"]["invoice_id"]
+    assert inv_id_1.startswith("inv_")
+    assert json_body["invoice"]["supplier_name"] == "Sharma Wholesale"
+    assert json_body["invoice"]["total_inr"] == 1605.0
+    assert json_body["updated_skus"] == ["mustard_oil_1l", "cheeni_1kg"]
 
-        oil_after_json = portal.call(
-            api_ctx.services.firestore.get_sku, demo_shop_id, "mustard_oil_1l"
-        )
-        assert oil_after_json is not None
-        assert oil_after_json.current_qty == 17.0  # 7 + 10
+    oil_after_json = portal.call(
+        api_ctx.services.firestore.get_sku, demo_shop_id, "mustard_oil_1l"
+    )
+    assert oil_after_json is not None
+    assert oil_after_json.current_qty == 17.0  # 7 + 10
 
-        # 2. Multipart files={"file": ...}
-        mp_resp = api_ctx.client.post(
-            f"/api/v1/shops/{demo_shop_id}/bills/scan",
-            files={"file": ("bill.jpg", raw_bytes, "image/jpeg")},
-        )
-        assert mp_resp.status_code == 200
-        mp_body = mp_resp.json()
-        inv_id_2 = mp_body["invoice"]["invoice_id"]
-        created_local_files.append(Path("/tmp/parchi_bills") / demo_shop_id / f"{inv_id_2}.jpg")
-        assert inv_id_2.startswith("inv_")
-        assert inv_id_2 != inv_id_1
-        assert mp_body["invoice"]["supplier_name"] == "Sharma Wholesale"
-        assert mp_body["updated_skus"] == ["mustard_oil_1l", "cheeni_1kg"]
+    # 2. Multipart files={"file": ...}
+    mp_resp = api_ctx.client.post(
+        f"/api/v1/shops/{demo_shop_id}/bills/scan",
+        files={"file": ("bill.jpg", raw_bytes, "image/jpeg")},
+    )
+    assert mp_resp.status_code == 200
+    mp_body = mp_resp.json()
+    inv_id_2 = mp_body["invoice"]["invoice_id"]
+    assert inv_id_2.startswith("inv_")
+    assert inv_id_2 != inv_id_1
+    assert mp_body["invoice"]["supplier_name"] == "Sharma Wholesale"
+    assert mp_body["updated_skus"] == ["mustard_oil_1l", "cheeni_1kg"]
 
-        oil_after_mp = portal.call(
-            api_ctx.services.firestore.get_sku, demo_shop_id, "mustard_oil_1l"
-        )
-        assert oil_after_mp is not None
-        assert oil_after_mp.current_qty == 27.0  # 17 + 10
-    finally:
-        for file_path in created_local_files:
-            file_path.unlink(missing_ok=True)
+    oil_after_mp = portal.call(
+        api_ctx.services.firestore.get_sku, demo_shop_id, "mustard_oil_1l"
+    )
+    assert oil_after_mp is not None
+    assert oil_after_mp.current_qty == 27.0  # 17 + 10
+
+
+def test_bill_scan_multipart_png(
+    api_ctx: ApiTestContext,
+    demo_shop_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_bytes = b"fake-png-bill-bytes"
+
+    async def _fake_ocr(
+        image_bytes: bytes,
+        mime_type: str = "image/jpeg",
+        ocr_extractor: Any = None,
+    ) -> ParsedBillSchema:
+        assert image_bytes == raw_bytes
+        assert mime_type == "image/png"
+        return ParsedBillSchema(supplier_name="Supplier", invoice_date="2026-12-05", items=[])
+
+    monkeypatch.setattr(clerk_tools, "extract_bill_with_gemini", _fake_ocr)
+    response = api_ctx.client.post(
+        f"/api/v1/shops/{demo_shop_id}/bills/scan",
+        files={"file": ("bill.png", raw_bytes, "image/png")},
+    )
+    assert response.status_code == 200
+    assert response.json()["invoice"]["supplier_name"] == "Supplier"
 
 
 def test_pubsub_events_worker_sheets_bigquery_and_validation(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from app.config import get_logger, get_settings
 from app.schemas.domain import (
@@ -322,9 +322,9 @@ async def update_shop_resale_quote(
 
 @router.delete(
     "/api/v1/shops/{shop_id}/resale-quotes/{quote_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=status.HTTP_200_OK,
 )
-async def delete_shop_resale_quote(shop_id: str, quote_id: str) -> Response:
+async def delete_shop_resale_quote(shop_id: str, quote_id: str) -> dict[str, object]:
     """Atomically delete a quote from both shops/{shop_id}/resale_quotes and supplier_quotes."""
     deleted = await get_services().firestore.delete_resale_quote_atomic(shop_id, quote_id)
     if not deleted:
@@ -332,7 +332,7 @@ async def delete_shop_resale_quote(shop_id: str, quote_id: str) -> Response:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Resale quote '{quote_id}' not found in shop '{shop_id}'",
         )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return {"deleted": True, "quote_id": quote_id}
 
 
 # --- Cross-Shop Read-Only Discovery Routes (Shopkeeper Offers Only) ---

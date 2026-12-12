@@ -40,12 +40,33 @@ Parchi-Backend/
 - A Gemini API key (`GOOGLE_API_KEY` from Google AI Studio) **or** `gcloud auth application-default login` with Vertex AI enabled.
 
 ### Step 1: Create Virtual Environment & Install Dependencies
+Run from the `backend` directory. Create and activate the virtual environment before installing dependencies or running the steps below.
+
+**Windows Command Prompt (`cmd.exe`):**
+```cmd
+python -m venv .venv
+.\.venv\Scripts\activate.bat
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+**Windows PowerShell:**
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+**macOS / Linux:**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install --upgrade pip
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
+
+Keep this environment activated for Steps 2–5. In a new terminal, activate the existing environment again; you do not need to recreate it.
 
 ### Step 2: Configure Environment Variables
 ```bash
@@ -75,7 +96,7 @@ Edit `.env` for local development:
   1. **Install Google Cloud CLI** (if `gcloud` is not installed yet; on Ubuntu/WSL, `sudo snap install google-cloud-cli --classic`), then sign in for Application Default Credentials and set your quota project:
      ```bash
      gcloud auth application-default login
-     gcloud auth application-default set-quota-project <your-gcp-project-id>
+     gcloud auth application-default set-quota-project parchi-hackathon
      ```
      *(Alternative if you don't use `gcloud`: download a Service Account JSON key with Firestore, BigQuery, Storage, Pub/Sub, and Vertex AI roles and run `export GOOGLE_APPLICATION_CREDENTIALS="/path/to/key.json"` before starting Uvicorn.)*
 

@@ -1,0 +1,473 @@
+{
+  "info": {
+    "_postman_id": "6fefc430-1897-4e88-9a9f-3e4ee1a1c9a0",
+    "name": "Parchi Backend API",
+    "description": "Import this collection and the PROD and BACKEND_DEV environment files into a Postman workspace, then select an environment. Both environments initially point to the same backend; update BACKEND_DEV's base_url when a separate development backend is available. Update collection variables for your test shop. Signup and login save accessToken, shopId, and uid in collection variables when returned; these values are shared between environments. Image endpoints use JSON placeholders; replace them with base64 image data or switch to form-data with a file field.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "https://parchi-backend-159267658275.asia-south1.run.app" },
+    { "key": "shopId", "value": "shop_demo_01" },
+    { "key": "uid", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "signupEmail", "value": "ramesh.gupta@example.com" },
+    { "key": "skuId", "value": "atta_5kg" },
+    { "key": "quoteId", "value": "rq_abc123def456" },
+    { "key": "draftId", "value": "draft_example" },
+    { "key": "orderId", "value": "order_example" },
+    { "key": "noteId", "value": "note_example" },
+    { "key": "userId", "value": "gupta_traders" },
+    { "key": "sessionId", "value": "rest_sess_01" },
+    { "key": "lat", "value": "22.5726" },
+    { "key": "lng", "value": "88.3639" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Sign up",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 400) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.access_token) pm.collectionVariables.set('accessToken', data.access_token);",
+                  "  if (data.shop_id) pm.collectionVariables.set('shopId', data.shop_id);",
+                  "  if (data.profile && data.profile.uid) pm.collectionVariables.set('uid', data.profile.uid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopkeeper_name\": \"Ramesh Gupta\",\n  \"shop_name\": \"Gupta Kirana Store\",\n  \"phone\": \"+91 98765 43210\",\n  \"email\": \"{{signupEmail}}\",\n  \"password\": \"password123\",\n  \"gst_no\": \"27AABCU9603R1ZM\",\n  \"city\": \"Kolkata\",\n  \"latitude\": 22.5726,\n  \"longitude\": 88.3639,\n  \"preferred_language\": \"hinglish\",\n  \"voice_rate\": 1.0,\n  \"preferred_channel\": \"whatsapp\",\n  \"seed_starter_inventory\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/auth/signup"
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 400) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.access_token) pm.collectionVariables.set('accessToken', data.access_token);",
+                  "  if (data.shop_id) pm.collectionVariables.set('shopId', data.shop_id);",
+                  "  if (data.profile && data.profile.uid) pm.collectionVariables.set('uid', data.profile.uid);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{signupEmail}}\",\n  \"password\": \"password123\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/auth/login"
+          }
+        },
+        {
+          "name": "Current session",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{base_url}}/api/v1/auth/me"
+          }
+        },
+        {
+          "name": "Get profile",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/auth/profile/{{uid}}"
+          }
+        },
+        {
+          "name": "Update profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopkeeper_name\": \"Ramesh Gupta\",\n  \"shop_name\": \"Gupta Kirana Store\",\n  \"phone\": \"9876543210\",\n  \"city\": \"Kolkata\",\n  \"preferred_language\": \"hi\",\n  \"voice_rate\": 1.2,\n  \"preferred_channel\": \"whatsapp\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/auth/profile/{{uid}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shops and inventory",
+      "item": [
+        {
+          "name": "List shops",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops?city=Kolkata"
+          }
+        },
+        {
+          "name": "Create shop",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopkeeper_name\": \"Asha Devi\",\n  \"shop_name\": \"Asha General Store\",\n  \"phone\": \"9811122233\",\n  \"email\": \"asha@example.com\",\n  \"city\": \"Patna\",\n  \"latitude\": 25.5941,\n  \"longitude\": 85.1376,\n  \"preferred_language\": \"hinglish\",\n  \"seed_starter_inventory\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops"
+          }
+        },
+        {
+          "name": "Get shop",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}"
+          }
+        },
+        {
+          "name": "Get inventory",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/inventory"
+          }
+        },
+        {
+          "name": "Create inventory item",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku_id\": \"amul_paneer_200g\",\n  \"name\": \"Amul Paneer 200g\",\n  \"aliases\": [\"paneer\", \"amul paneer\"],\n  \"unit\": \"packet\",\n  \"pack_size\": 1.0,\n  \"current_qty\": 12,\n  \"reorder_threshold\": 5,\n  \"avg_daily_burn\": 2.0,\n  \"last_cost_price\": 85.0,\n  \"last_supplier_name\": \"Metro Dairy Distributors\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/inventory"
+          }
+        },
+        {
+          "name": "Update inventory item",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_qty\": 6,\n  \"reorder_threshold\": 5\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/inventory/{{skuId}}"
+          }
+        },
+        {
+          "name": "Delete inventory item",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/inventory/{{skuId}}"
+          }
+        },
+        {
+          "name": "Get alerts",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/alerts"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orders and documents",
+      "item": [
+        {
+          "name": "Stage order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 400) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.draft_id) pm.collectionVariables.set('draftId', data.draft_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    { \"item_query\": \"sarson tel\", \"qty\": 15 },\n    { \"sku_id\": \"{{skuId}}\", \"qty\": 10, \"quote_id\": \"{{quoteId}}\" }\n  ],\n  \"session_id\": \"{{sessionId}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/orders/stage"
+          }
+        },
+        {
+          "name": "Confirm order draft",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirmation_source\": \"tap\",\n  \"on_credit\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/orders/{{draftId}}/confirm"
+          }
+        },
+        {
+          "name": "Cancel order draft",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/orders/{{draftId}}/cancel"
+          }
+        },
+        {
+          "name": "List purchase orders",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/orders"
+          }
+        },
+        {
+          "name": "Receive order",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/orders/{{orderId}}/receive"
+          }
+        },
+        {
+          "name": "List sales orders",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/sales-orders"
+          }
+        },
+        {
+          "name": "Scan bill (JSON base64)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_b64\": \"<base64_encoded_jpeg_or_png>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/bills/scan"
+          }
+        },
+        {
+          "name": "Read handwritten note (JSON base64)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"image_b64\": \"<base64_encoded_jpeg_or_png_or_data_uri>\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/notes/read"
+          }
+        },
+        {
+          "name": "Add note items to stock",
+          "request": {
+            "method": "POST",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/notes/{{noteId}}/stock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Khata",
+      "item": [
+        {
+          "name": "List khata accounts",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata?party_type=supplier"
+          }
+        },
+        {
+          "name": "Create or update khata account",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": \"{{userId}}\",\n  \"user_name\": \"Gupta Traders\",\n  \"aliases\": [\"gupta\", \"gupta traders\"],\n  \"phone\": \"+919831000001\",\n  \"party_type\": \"shopkeeper\",\n  \"shop_id\": \"shop_gupta_traders\",\n  \"balance_due_inr\": 4500.0\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata"
+          }
+        },
+        {
+          "name": "Get khata account",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata/{{userId}}"
+          }
+        },
+        {
+          "name": "Delete khata account",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata/{{userId}}"
+          }
+        },
+        {
+          "name": "List khata entries",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata/{{userId}}/entries"
+          }
+        },
+        {
+          "name": "Add khata entry",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount_inr\": 250.0,\n  \"entry_type\": \"credit\",\n  \"note\": \"Goods bought on credit from Gupta Traders\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/khata/{{userId}}/entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resale and supplier quotes",
+      "item": [
+        {
+          "name": "List my resale quotes",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/resale-quotes"
+          }
+        },
+        {
+          "name": "Create resale quote",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code < 400) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.quote_id || data.id) pm.collectionVariables.set('quoteId', data.quote_id || data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sku_id\": \"{{skuId}}\",\n  \"item\": \"Aashirvaad Atta 5 kg\",\n  \"qty\": 10,\n  \"unit\": \"packet\",\n  \"price\": 218.0,\n  \"supplier_price\": 235.0,\n  \"note\": \"Surplus stock\",\n  \"status\": \"active\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/resale-quotes"
+          }
+        },
+        {
+          "name": "Update resale quote",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qty\": 15,\n  \"price\": 212.0,\n  \"status\": \"sold\",\n  \"note\": \"Sold offline\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/resale-quotes/{{quoteId}}"
+          }
+        },
+        {
+          "name": "Delete resale quote",
+          "request": {
+            "method": "DELETE",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/resale-quotes/{{quoteId}}"
+          }
+        },
+        {
+          "name": "Find nearby resale quotes",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/shops/{{shopId}}/resale-quotes/nearby?status=active&limit=50"
+          }
+        },
+        {
+          "name": "Search supplier quotes",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/supplier-quotes?city=Kolkata&status=active&limit=50"
+          }
+        },
+        {
+          "name": "Find nearest supplier quotes",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/supplier-quotes/nearest?lat={{lat}}&lng={{lng}}&radius_km=25&status=active"
+          }
+        },
+        {
+          "name": "Get supplier quote",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/api/v1/supplier-quotes/{{quoteId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "System",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "url": "{{base_url}}/health"
+          }
+        },
+        {
+          "name": "Internal Pub/Sub push",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": {\n    \"data\": \"<base64_encoded_utf8_json_of_ParchiEvent>\",\n    \"messageId\": \"msg_123\",\n    \"attributes\": { \"event_type\": \"inventory.updated\" }\n  },\n  \"subscription\": \"projects/parchi/subscriptions/parchi-events-push\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/internal/pubsub/events"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -145,7 +145,7 @@ Create a per-session `asyncio.Queue` (stored in a session registry keyed by `ses
 - `record_khata_entry(shop_id: str, user_name: str, amount_inr: float, entry_type: str, note: str = "") -> dict`
   - Transactional update to counterparty balance (`shops/{shop_id}/khata/{user_id}`) + subcollection entry (`shops/{shop_id}/khata/{user_id}/entries/{entry_id}`). Publishes `khata.updated` to Pub/Sub.
 - `scan_supplier_bill(shop_id: str, image_b64: str) -> dict`
-  - Uploads JPEG to GCS `gs://{GCS_BILLS_BUCKET}/{shop_id}/{invoice_id}.jpg`.
+  - Bill image uploads are temporarily disabled; the saved invoice's `gcs_image_uri` is null.
   - Calls `google.genai.Client` with `SPECIALIST_MODEL_ID` and Pydantic `response_schema=ParsedBillSchema` to extract `supplier_name`, `invoice_date`, and line items (`sku_query`, `qty`, `unit`, `unit_price_inr`).
   - Saves `invoices/{invoice_id}` in Firestore, updates matching SKU quantities & `last_cost_price`, emits `BILL_SCANNED` UI event.
 

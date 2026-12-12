@@ -669,12 +669,11 @@ async def scan_supplier_bill(
     invoice_id = f"inv_{uuid.uuid4().hex[:12]}"
     services = get_services()
 
-    gcs_uri = await services.storage.upload_bill_image(
-        shop_id,
-        invoice_id,
-        image_bytes,
-        content_type=mime_type,
-    )
+    # Temporarily disable bill image storage; restore this call when uploads are enabled.
+    # gcs_uri = await services.storage.upload_bill_image(
+    #     shop_id, invoice_id, image_bytes, content_type=mime_type
+    # )
+    gcs_uri = None
 
     if mime_type == "image/jpeg":
         parsed = await extract_bill_with_gemini(image_bytes)

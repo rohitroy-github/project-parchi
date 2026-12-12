@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import base64
 import json
-from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from google.genai import _transformers
 from pydantic import ValidationError
 
 from app.config import Settings
@@ -73,7 +74,11 @@ def test_parsed_bill_schema_valid_json_parses_cleanly() -> None:
     assert parsed.total_inr == 2437.5
 
 
-@pytest.mark.parametrize("bad_qty", [0, 0.0, -1, -5.5])
+def test_bill_schema_is_accepted_by_gemini_sdk() -> None:
+    _transformers.t_schema(None, ParsedBillSchema)
+
+
+@pytest.mark.parametrize("bad_qty", [0, 0.0, -1, -5.5, float("nan")])
 def test_parsed_bill_line_item_rejects_non_positive_qty(bad_qty: float) -> None:
     """Verify ParsedBillLineItem rejects zero or negative quantities."""
     payload = json.dumps(
@@ -139,7 +144,7 @@ async def test_scan_supplier_bill_end_to_end(
     demo_shop_id: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify end-to-end bill OCR storage upload, atomic restock, invoice save, Pub/Sub, and UI events."""
+    """Verify bill OCR without image upload, atomic restock, invoice save, Pub/Sub, and UI events."""
     fs, bq = seeded_services
     services = configure_services(settings=test_settings, firestore=fs, bigquery=bq)
 
@@ -183,6 +188,8 @@ async def test_scan_supplier_bill_end_to_end(
         return expected_parsed
 
     monkeypatch.setattr(clerk_tools, "extract_bill_with_gemini", _fake_extract_bill_with_gemini)
+    upload = AsyncMock()
+    monkeypatch.setattr(services.storage, "upload_bill_image", upload)
 
     raw_bytes = b"fake-jpeg-bill-bytes"
     image_b64 = base64.b64encode(raw_bytes).decode("ascii")
@@ -195,30 +202,21 @@ async def test_scan_supplier_bill_end_to_end(
 
     invoice_data = result["invoice"]
     invoice_id = invoice_data["invoice_id"]
-    expected_uri = f"gs://{test_settings.GCS_BILLS_BUCKET}/{demo_shop_id}/{invoice_id}.jpg"
-
     assert invoice_id.startswith("inv_")
-    assert invoice_data["gcs_image_uri"] == expected_uri
+    upload.assert_not_awaited()
+    assert invoice_data["gcs_image_uri"] is None
     assert invoice_data["supplier_id"] == "sharma_wholesale"
     assert invoice_data["supplier_name"] == "Sharma Wholesale"
     assert invoice_data["total_inr"] == 2537.5
     assert result["updated_skus"] == ["mustard_oil_1l", "cheeni_1kg"]
     assert result["unmatched_items"] == ["unknown exotic item"]
 
-    # Verify local storage fallback wrote the uploaded JPEG bytes
-    local_bill_path = Path("/tmp/parchi_bills") / demo_shop_id / f"{invoice_id}.jpg"
-    try:
-        assert local_bill_path.exists()
-        assert local_bill_path.read_bytes() == raw_bytes
-    finally:
-        local_bill_path.unlink(missing_ok=True)
-
     # Verify Invoice was persisted in Firestore invoices collection
     invoices = await fs.list_invoices(demo_shop_id)
     saved_invoices = [inv for inv in invoices if inv.invoice_id == invoice_id]
     assert len(saved_invoices) == 1
     saved_invoice = saved_invoices[0]
-    assert saved_invoice.gcs_image_uri == expected_uri
+    assert saved_invoice.gcs_image_uri is None
     assert saved_invoice.supplier_name == "Sharma Wholesale"
     assert len(saved_invoice.items) == 2
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, status
 
 from app.config import get_logger
 from app.schemas.domain import KhataPartyType, KhataUser, slugify_identifier, utc_now
@@ -90,9 +90,9 @@ async def get_khata_user(shop_id: str, user_id: str) -> KhataUser:
 
 @router.delete(
     "/api/v1/shops/{shop_id}/khata/{user_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=status.HTTP_200_OK,
 )
-async def delete_khata_user(shop_id: str, user_id: str) -> Response:
+async def delete_khata_user(shop_id: str, user_id: str) -> dict[str, object]:
     """Delete a supplier/shopkeeper debt account and its ledger entries."""
     deleted = await get_services().firestore.delete_khata_user(shop_id, user_id)
     if not deleted:
@@ -100,7 +100,7 @@ async def delete_khata_user(shop_id: str, user_id: str) -> Response:
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Khata account '{user_id}' not found in shop '{shop_id}'",
         )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return {"deleted": True, "user_id": user_id}
 
 
 @router.get(

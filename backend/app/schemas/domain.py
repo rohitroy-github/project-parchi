@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 from app.services.geo import encode_geohash, normalize_city
 
@@ -232,9 +232,16 @@ class ParsedBillLineItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     sku_query: str
-    qty: float = Field(gt=0)
+    qty: float
     unit: str
     unit_price_inr: float = Field(ge=0)
+
+    @field_validator("qty")
+    @classmethod
+    def _validate_qty(cls, value: float) -> float:
+        if not value > 0:
+            raise ValueError("quantity must be greater than zero")
+        return value
 
 
 class ParsedBillSchema(BaseModel):

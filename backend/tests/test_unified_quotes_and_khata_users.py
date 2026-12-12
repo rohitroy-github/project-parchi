@@ -208,8 +208,11 @@ def test_khata_user_id_entries_for_suppliers_and_shopkeepers(
     assert entries_resp.json()["total_count"] == 1
     assert len(fs._memory.entries_collection(demo_shop_id, other_uid)) == 1
 
-    assert client.delete(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house").status_code == 204
+    deleted = client.delete(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house")
+    assert deleted.status_code == 200
+    assert deleted.json() == {"deleted": True, "user_id": "burrabazar_dal_house"}
     assert client.get(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house").status_code == 404
+    assert client.delete(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house").status_code == 404
 
     khata_events = [e for e in services.pubsub.published_events if e.event_type == "khata.updated"]
     assert len(khata_events) == 2
@@ -300,7 +303,7 @@ def test_excess_stock_validation_and_shared_quote_sync(
     )
     assert by_alias.status_code == 201
     assert by_alias.json()["sku_id"] == "atta_5kg"
-    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{by_alias.json()['quote_id']}").status_code == 204
+    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{by_alias.json()['quote_id']}").status_code == 200
     created = create_resp.json()
     quote_id = created["quote_id"]
     assert created["id"] == quote_id
@@ -350,7 +353,8 @@ def test_excess_stock_validation_and_shared_quote_sync(
 
     # Delete removes from both collections
     del_resp = client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}")
-    assert del_resp.status_code == 204
+    assert del_resp.status_code == 200
+    assert del_resp.json() == {"deleted": True, "quote_id": quote_id}
     assert quote_id not in fs._memory.collection(shop_a, "resale_quotes")
     assert quote_id not in fs._memory.supplier_quotes
     assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}").status_code == 404
@@ -600,7 +604,7 @@ def test_shop_to_shop_order_stage_confirm_deduction_and_receive(
     )
     assert race_stage.status_code == 200
     race_draft_id = race_stage.json()["draft_id"]
-    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{q_oil_id}").status_code == 204
+    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{q_oil_id}").status_code == 200
     race_confirm = client.post(
         f"/api/v1/shops/{shop_b}/orders/{race_draft_id}/confirm",
         json={"confirmation_source": "tap"},

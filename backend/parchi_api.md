@@ -185,13 +185,14 @@ Lists incoming resale orders placed by other shopkeepers against `{shop_id}`'s e
 No request body.
 
 #### `POST /api/v1/shops/{shop_id}/bills/scan` *(200 OK)*
+Bill image storage is temporarily disabled. Invoice records are saved with `gcs_image_uri: null`; matched inventory is still restocked.
 - **JSON option:**
   ```json
   {
     "image_b64": "<base64_encoded_jpeg_or_png>"
   }
   ```
-- **Multipart option (`multipart/form-data`):** form field `file` containing the image binary.
+- **Multipart option (`multipart/form-data`):** form field `file` containing a JPEG or PNG image. Set the file's content type to `image/png` for PNG uploads.
 
 #### `POST /api/v1/shops/{shop_id}/notes/read` *(200 OK)*
 Reads a photo of a handwritten list (`parchi`) and matches items to inventory SKUs without changing stock.
@@ -236,9 +237,9 @@ Creates or updates a supplier or peer-shopkeeper debt account under `shops/{shop
 Fetches a single supplier/shopkeeper debt account.  
 No request body.
 
-#### `DELETE /api/v1/shops/{shop_id}/khata/{user_id}` *(204 No Content)*
+#### `DELETE /api/v1/shops/{shop_id}/khata/{user_id}` *(200 OK)*
 Deletes a supplier/shopkeeper debt account and its ledger entries.  
-No request body.
+No request body. Returns `{"deleted": true, "user_id": "gupta_traders"}`; returns 404 if the account does not exist.
 
 #### `GET /api/v1/shops/{shop_id}/khata/{user_id}/entries` *(200 OK)*
 Lists debt and repayment ledger entries under `shops/{shop_id}/khata/{user_id}/entries`.  
@@ -296,9 +297,9 @@ Atomically updates both `shops/{shop_id}/resale_quotes/{quote_id}` and `supplier
 }
 ```
 
-#### `DELETE /api/v1/shops/{shop_id}/resale-quotes/{quote_id}` *(204 No Content)*
+#### `DELETE /api/v1/shops/{shop_id}/resale-quotes/{quote_id}` *(200 OK)*
 Atomically deletes the quote from both collections.  
-No request body.
+No request body. Returns `{"deleted": true, "quote_id": "rq_example"}`; returns 404 if the quote does not exist.
 
 #### `GET /api/v1/shops/{shop_id}/resale-quotes/nearby` *(200 OK)*
 Queries active excess-stock offers from other shops (`exclude_shop_id={shop_id}`) by `city` or `lat`+`lng`+`radius_km`, `article_id`/`sku_id`, `status`, `sort_by`, `limit`.  

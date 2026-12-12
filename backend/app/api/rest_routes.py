@@ -9,6 +9,7 @@ import uuid
 
 from fastapi import APIRouter, Body, HTTPException, Request, status
 from pydantic import ValidationError
+from starlette.datastructures import UploadFile
 
 from app.config import get_logger, get_settings
 from app.schemas.domain import Alert, SKU, utc_now
@@ -66,7 +67,7 @@ async def _extract_bill_image_b64(request: Request) -> str:
     if "multipart/form-data" in content_type:
         form = await request.form()
         upload = form.get("file")
-        if upload is None or not hasattr(upload, "read"):
+        if not isinstance(upload, UploadFile):
             raise HTTPException(
                 status_code=400,
                 detail="Missing 'file' upload in multipart/form-data request",
@@ -74,7 +75,10 @@ async def _extract_bill_image_b64(request: Request) -> str:
         raw_bytes = await upload.read()
         if not raw_bytes:
             raise HTTPException(status_code=400, detail="Uploaded bill file is empty")
-        return base64.b64encode(raw_bytes).decode("ascii")
+        encoded = base64.b64encode(raw_bytes).decode("ascii")
+        if upload.content_type and upload.content_type.split(";", 1)[0].strip().lower() == "image/png":
+            return f"data:image/png;base64,{encoded}"
+        return encoded
 
     try:
         raw_json = await request.json()
