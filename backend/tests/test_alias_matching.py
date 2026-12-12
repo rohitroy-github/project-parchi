@@ -51,24 +51,26 @@ async def test_hinglish_sku_alias_lookup(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("query", "expected_customer_id"),
+    ("query", "expected_user_id"),
     [
-        ("sharma ji", "sharma_ji"),
-        ("Sharma Ji", "sharma_ji"),
-        ("sharma", "sharma_ji"),
-        ("sharmaji", "sharma_ji"),
+        ("sharma wholesale", "sharma_wholesale"),
+        ("Sharma Ji", "sharma_wholesale"),
+        ("sharma", "sharma_wholesale"),
+        ("sharmaji", "sharma_wholesale"),
+        ("gupta traders", "gupta_traders"),
+        ("kolkata oil mill", "kolkata_oil_mill"),
     ],
 )
-async def test_hinglish_khata_customer_lookup(
+async def test_hinglish_khata_supplier_lookup(
     firestore_client: FirestoreClient,
     demo_shop_id: str,
     query: str,
-    expected_customer_id: str,
+    expected_user_id: str,
 ) -> None:
-    """Verify Hinglish customer alias lookup resolves Sharma ji cleanly."""
-    customer, score = await firestore_client.resolve_customer(demo_shop_id, query)
-    assert customer is not None, f"Expected match for customer query={query!r}"
-    assert customer.customer_id == expected_customer_id
+    """Verify Hinglish supplier and shopkeeper khata alias lookup resolves cleanly."""
+    creditor, score = await firestore_client.resolve_khata_user(demo_shop_id, query)
+    assert creditor is not None, f"Expected match for supplier/shopkeeper query={query!r}"
+    assert creditor.user_id == expected_user_id
     assert score >= 72.0
 
 
@@ -113,10 +115,16 @@ async def test_demo_seed_spec_contracts_and_idempotency(
     assert oil.last_cost_price == 148.0
     assert oil.last_supplier_name == "Gupta Traders"
 
-    sharma = await fs.get_khata_user(demo_shop_id, "sharma_ji")
+    sharma = await fs.get_khata_user(demo_shop_id, "sharma_wholesale")
     assert sharma is not None
-    assert sharma.user_id == "sharma_ji"
-    assert sharma.balance_due_inr == 450.0
+    assert sharma.user_id == "sharma_wholesale"
+    assert sharma.party_type == "shopkeeper"
+    assert sharma.balance_due_inr == 2800.0
+
+    oil_mill = await fs.get_khata_user(demo_shop_id, "kolkata_oil_mill")
+    assert oil_mill is not None
+    assert oil_mill.party_type == "supplier"
+    assert oil_mill.balance_due_inr == 3200.0
 
     oil_quotes = await fs.list_quotes_for_sku(demo_shop_id, "mustard_oil_1l")
     by_supplier = {q.supplier_name: q for q in oil_quotes}
@@ -154,16 +162,16 @@ async def test_atomic_stock_and_khata_transactions(
 
     updated_user, entry = await firestore_client.record_khata_entry_atomic(
         demo_shop_id,
-        "sharma_ji",
+        "sharma_wholesale",
         amount_inr=150.0,
         entry_type="credit",
         note="2kg atta credit",
     )
-    assert updated_user.user_id == "sharma_ji"
-    assert updated_user.balance_due_inr == 600.0
-    assert entry.user_id == "sharma_ji"
+    assert updated_user.user_id == "sharma_wholesale"
+    assert updated_user.balance_due_inr == 2950.0
+    assert entry.user_id == "sharma_wholesale"
     assert entry.amount_inr == 150.0
     assert entry.entry_type == "credit"
-    entries = await firestore_client.list_khata_entries(demo_shop_id, "sharma_ji")
+    entries = await firestore_client.list_khata_entries(demo_shop_id, "sharma_wholesale")
     assert len(entries) == 1
     assert entries[0].entry_id == entry.entry_id

@@ -270,7 +270,16 @@ async def record_khata_entry(
     note: str = "",
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
-    """Record a khata credit ('credit') or repayment ('payment') for a customer, shopkeeper, or vendor."""
+    """Record debt owed by this shopkeeper to a supplier or fellow shopkeeper.
+
+    Args:
+        shop_id: The active shop id.
+        user_name: Supplier or fellow shopkeeper name/alias (e.g., 'Gupta Traders', 'Sharma Wholesale').
+        amount_inr: Positive amount in INR.
+        entry_type: 'credit' when this shopkeeper takes goods/credit on debt (increases payable balance),
+            or 'payment' when this shopkeeper repays a supplier/shopkeeper (reduces payable balance).
+        note: Optional memo describing the goods or payment.
+    """
     normalized_type = entry_type.strip().lower()
     if normalized_type not in ("credit", "payment"):
         raise ValueError(f"Invalid entry_type '{entry_type}'; must be 'credit' or 'payment'")
@@ -285,7 +294,7 @@ async def record_khata_entry(
             "recorded": False,
             "found": False,
             "user_name": user_name,
-            "message": f"No matching khata account found for '{user_name}'.",
+            "message": f"No matching supplier or shopkeeper khata account found for '{user_name}'.",
         }
 
     validated_type: KhataEntryType = "credit" if normalized_type == "credit" else "payment"

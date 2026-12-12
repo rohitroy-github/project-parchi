@@ -209,7 +209,7 @@ async def test_execute_confirmed_order_and_double_haan_idempotency(
     assert ui_events[0].payload["status"] == "CONFIRMED"
     assert len(ui_events[0].payload["orders"]) == 2
 
-    # Pub/Sub order.confirmed events published (1 per ConfirmedOrder)
+    # Pub/Sub order.confirmed events published (1 per ConfirmedOrder) + seller inventory.updated events
     order_events = [
         evt
         for evt in procurement_services.pubsub.published_events
@@ -218,6 +218,27 @@ async def test_execute_confirmed_order_and_double_haan_idempotency(
     assert len(order_events) == 2
     assert all(evt.shop_id == demo_shop_id for evt in order_events)
     assert {evt.payload["draft_id"] for evt in order_events} == {draft_id}
+
+    seller_inv_events = [
+        evt
+        for evt in procurement_services.pubsub.published_events
+        if evt.event_type == "inventory.updated"
+    ]
+    assert len(seller_inv_events) == 2
+    assert {evt.shop_id for evt in seller_inv_events} == {
+        "shop_sharma_wholesale",
+        "shop_gupta_traders",
+    }
+
+    # Verify peer seller shops' inventory & quote quantities decremented atomically
+    sharma_oil = await fs.get_sku("shop_sharma_wholesale", "mustard_oil_1l")
+    gupta_cheeni = await fs.get_sku("shop_gupta_traders", "cheeni_1kg")
+    assert sharma_oil is not None and sharma_oil.current_qty == 185.0
+    assert gupta_cheeni is not None and gupta_cheeni.current_qty == 180.0
+    sharma_quote = await fs.get_resale_quote("shop_sharma_wholesale", "quote_mustard_sharma")
+    gupta_quote = await fs.get_resale_quote("shop_gupta_traders", "quote_cheeni_gupta")
+    assert sharma_quote is not None and sharma_quote.qty == 35.0
+    assert gupta_quote is not None and gupta_quote.qty == 30.0
 
     # Second confirmation (double-"haan" idempotency) must NOT re-dispatch or duplicate orders
     second_confirm = await execute_confirmed_order(
@@ -235,7 +256,7 @@ async def test_execute_confirmed_order_and_double_haan_idempotency(
     assert dispatch_spy.await_count == 2
     assert gmail_spy.await_count == 2
     assert len(await fs.list_confirmed_orders(demo_shop_id)) == 2
-    assert len(procurement_services.pubsub.published_events) == 2
+    assert len(procurement_services.pubsub.published_events) == 4
     assert drain_session_events(DEMO_SESSION_ID) == []
 
 

@@ -12,6 +12,7 @@ from app.config import get_logger
 from app.schemas.domain import (
     ConfirmedOrder,
     Invoice,
+    KhataUser,
     OrderDraft,
     OrderDraftLineItem,
     SKU,
@@ -23,6 +24,8 @@ from app.services.firestore_client import (
     DocumentNotFoundError,
     DraftExpiredError,
     DraftStateError,
+    InsufficientStockError,
+    QuoteUnavailableError,
 )
 from app.tools import emit_ui_event, get_services, resolve_session_id, resolve_shop_id
 
@@ -65,19 +68,19 @@ async def stage_best_price_order(
     items: list[dict],
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
-    """Compare supplier quotes and stage a pending order draft awaiting shopkeeper confirmation.
+    """Compare peer-shop resale quotes and stage a pending order draft awaiting confirmation.
 
-    Resolves each requested item (by ``sku_id`` or Hinglish ``item_query``), compares today's
-    supplier quotes against the most recent prior invoice price, groups line items by supplier,
-    persists an ``AWAITING_CONFIRMATION`` draft in Firestore, and emits ``ORDER_DRAFT_CREATED``.
-    Never dispatches external orders.
+    Resolves each requested item (by ``quote_id``, ``sku_id``, or Hinglish ``item_query``),
+    compares active quotes from other shopkeepers against the most recent prior invoice price,
+    groups line items by selling shop, persists an ``AWAITING_CONFIRMATION`` draft in Firestore,
+    and emits ``ORDER_DRAFT_CREATED``. Never dispatches external orders.
 
     Args:
-        shop_id: The active shop id.
-        session_id: The active voice session id.
+        shop_id: The active buyer shop id.
+        session_id: The active voice or REST session id.
         items: One object per item, e.g. ``[{"item_query": "sarson tel", "qty": 15},
-            {"item_query": "cheeni", "qty": 20}]``. ``item_query`` is the item as the
-            shopkeeper said it (or pass ``sku_id``); ``qty`` is in the item's own unit.
+            {"item_query": "cheeni", "qty": 20}]`` (or include ``"quote_id"`` to buy from
+            a specific shopkeeper offer).
     """
     shop_id = resolve_shop_id(shop_id, tool_context)
     session_id = resolve_session_id(session_id, tool_context) or session_id
@@ -91,13 +94,12 @@ async def stage_best_price_order(
     grouped: dict[str, dict[str, Any]] = {}
 
     for raw_item in items:
+        raw_quote_id = str(raw_item.get("quote_id") or "").strip()
         raw_sku_id = str(raw_item.get("sku_id") or "").strip()
-        # `items` is schema-less for the model, so accept the key spellings it tends to use
-        # (Gemini often sends {"item": ..., "quantity": ...} instead of item_query / qty).
         raw_query = str(
             raw_item.get("item_query") or raw_item.get("item") or raw_item.get("name") or ""
         ).strip()
-        label = raw_query or raw_sku_id or "<empty>"
+        label = raw_query or raw_sku_id or raw_quote_id or "<empty>"
 
         try:
             qty = float(
@@ -112,47 +114,80 @@ async def stage_best_price_order(
             continue
 
         sku: SKU | None = None
-        if raw_sku_id:
-            sku = await firestore.get_sku(shop_id, raw_sku_id)
-        if sku is None and raw_query:
-            sku, _ = await firestore.resolve_sku(shop_id, raw_query)
+        best_quote: SupplierQuote | None = None
 
-        if sku is None:
-            unmatched_items.append(label)
-            continue
+        if raw_quote_id:
+            candidate = await firestore.get_supplier_quote(raw_quote_id)
+            if (
+                candidate is None
+                or candidate.status != "active"
+                or candidate.shop_id == shop_id
+                or candidate.qty < qty
+            ):
+                unmatched_items.append(label)
+                continue
+            best_quote = candidate
+            target_sku = raw_sku_id or candidate.sku_id or candidate.article_id
+            if target_sku:
+                sku = await firestore.get_sku(shop_id, target_sku)
+            if sku is None and (raw_query or candidate.item):
+                sku, _ = await firestore.resolve_sku(shop_id, raw_query or candidate.item)
+        else:
+            if raw_sku_id:
+                sku = await firestore.get_sku(shop_id, raw_sku_id)
+            if sku is None and raw_query:
+                sku, _ = await firestore.resolve_sku(shop_id, raw_query)
 
-        quotes = await firestore.list_quotes_for_sku(shop_id, sku.sku_id)
-        if not quotes:
-            logger.warning(
-                "No supplier quotes found for SKU",
-                extra={"shop_id": shop_id, "sku_id": sku.sku_id, "query": label},
-            )
-            unmatched_items.append(label)
-            continue
+            if sku is None:
+                unmatched_items.append(label)
+                continue
 
-        best_quote = _select_best_quote(quotes)
-        quote_price = best_quote.price
-        resolved_supplier_id = (
-            best_quote.supplier_id or best_quote.vendor_id or best_quote.shop_id or best_quote.quote_id
+            quotes = await firestore.list_quotes_for_sku(shop_id, sku.sku_id)
+            eligible_quotes = [q for q in quotes if q.qty >= qty]
+            if not eligible_quotes:
+                logger.warning(
+                    "No peer-shop resale quotes with sufficient qty found for SKU",
+                    extra={"shop_id": shop_id, "sku_id": sku.sku_id, "query": label, "qty": qty},
+                )
+                unmatched_items.append(label)
+                continue
+            best_quote = _select_best_quote(eligible_quotes)
+
+        resolved_sku_id = (
+            sku.sku_id if sku is not None else (best_quote.sku_id or best_quote.article_id)
         )
+        resolved_sku_name = sku.name if sku is not None else best_quote.item
+        resolved_unit = sku.unit if sku is not None else best_quote.unit
+        quote_price = best_quote.price
+        resolved_supplier_id = best_quote.shop_id or best_quote.supplier_id or best_quote.quote_id
+        seller_sku_id = best_quote.sku_id or best_quote.article_id or resolved_sku_id
+
+        default_last_price = (
+            sku.last_cost_price
+            if sku is not None
+            else (best_quote.supplier_price if best_quote.supplier_price is not None else quote_price)
+        )
+        default_last_supplier = sku.last_supplier_name if sku is not None else ""
         last_price, last_supplier_name = latest_invoice_prices.get(
-            sku.sku_id,
-            (sku.last_cost_price, sku.last_supplier_name),
+            resolved_sku_id,
+            (default_last_price, default_last_supplier),
         )
 
         line_total_inr = round(quote_price * qty, 2)
         line_savings_inr = round(max(0.0, (last_price - quote_price) * qty), 2)
 
         line_item = OrderDraftLineItem(
-            sku_id=sku.sku_id,
-            sku_name=sku.name,
+            sku_id=resolved_sku_id,
+            sku_name=resolved_sku_name,
             qty=qty,
-            unit=sku.unit,
+            unit=resolved_unit,
             unit_price_inr=quote_price,
             last_price_inr=last_price,
             last_supplier_name=last_supplier_name,
             line_total_inr=line_total_inr,
             line_savings_inr=line_savings_inr,
+            quote_id=best_quote.quote_id,
+            seller_sku_id=seller_sku_id,
         )
 
         bucket = grouped.setdefault(
@@ -180,7 +215,7 @@ async def stage_best_price_order(
             "total_savings_inr": 0.0,
             "expires_at": None,
             "unmatched_items": unmatched_items,
-            "error": "No matching SKUs with active supplier quotes were found.",
+            "error": "No matching SKUs with active peer-shop quotes and sufficient stock were found.",
         }
 
     order_groups: list[SupplierOrderGroup] = []
@@ -192,6 +227,7 @@ async def stage_best_price_order(
         order_groups.append(
             SupplierOrderGroup(
                 supplier_id=supplier_id,
+                seller_shop_id=first_quote.shop_id,
                 supplier_name=first_quote.supplier_name
                 or (first_quote.seller.shop_name if first_quote.seller else "")
                 or supplier_id,
@@ -260,22 +296,12 @@ async def execute_confirmed_order(
     draft_id: str,
     confirmation_source: str = "voice",
     session_id: str | None = None,
+    on_credit: bool = False,
     tool_context: ToolContext | None = None,
 ) -> dict[str, Any]:
-    """Atomically confirm a staged draft and dispatch supplier POs exactly once.
-
-    Transitions ``pending_confirmations/{draft_id}`` from ``AWAITING_CONFIRMATION`` to
-    ``CONFIRMED`` inside a Firestore transaction before calling any external comms or Gmail
-    client. Missing, expired, or cancelled drafts return a structured error dict with
-    ``confirmed=False`` and ``error_code`` (``DRAFT_NOT_FOUND``, ``DRAFT_EXPIRED``, or
-    ``DRAFT_CANCELLED``) rather than raising, so live voice turns do not crash and callers
-    can verify zero orders were created or dispatched. Repeated confirmations on an already
-    confirmed draft return existing orders idempotently without re-dispatching.
-    """
+    """Atomically confirm a staged draft, deduct seller stock/quotes, and dispatch POs once."""
     shop_id = resolve_shop_id(shop_id, tool_context)
     session_id = resolve_session_id(session_id, tool_context) or session_id
-    shop_id = resolve_shop_id(shop_id, tool_context)
-    session_id = resolve_session_id(session_id, tool_context)
     services = get_services()
     firestore = services.firestore
 
@@ -336,7 +362,56 @@ async def execute_confirmed_order(
             "total_savings_inr": draft.total_savings_inr,
         }
 
+    # Deduct seller quote qty + seller inventory before dispatching POs
+    fulfilled: list[tuple[str, OrderDraftLineItem, SupplierQuote, SKU]] = []
+    try:
+        for group in draft.orders:
+            seller_shop_id = group.seller_shop_id
+            for item in group.items:
+                if item.quote_id and seller_shop_id:
+                    updated_quote, updated_seller_sku = (
+                        await firestore.fulfill_resale_quote_order_atomic(
+                            seller_shop_id=seller_shop_id,
+                            quote_id=item.quote_id,
+                            sku_id=item.seller_sku_id or item.sku_id,
+                            order_qty=item.qty,
+                        )
+                    )
+                    fulfilled.append((seller_shop_id, item, updated_quote, updated_seller_sku))
+    except (QuoteUnavailableError, InsufficientStockError) as exc:
+        for prev_seller_id, prev_item, prev_quote, prev_sku in reversed(fulfilled):
+            await firestore.update_stock_atomic(
+                shop_id=prev_seller_id,
+                sku_id=prev_sku.sku_id,
+                qty_delta=prev_item.qty,
+                reason=f"resale_rollback:{draft_id}",
+            )
+            restored_quote = prev_quote.model_copy(
+                update={
+                    "qty": round(prev_quote.qty + prev_item.qty, 4),
+                    "status": "active",
+                    "updated_at": utc_now(),
+                }
+            )
+            await firestore.create_resale_quote_atomic(prev_seller_id, restored_quote)
+
+        await firestore.create_order_draft(
+            shop_id,
+            draft.model_copy(update={"status": "AWAITING_CONFIRMATION"}),
+        )
+        logger.warning(
+            "Order confirmation rejected due to insufficient seller stock or unavailable quote",
+            extra={"shop_id": shop_id, "draft_id": draft_id, "error": str(exc)},
+        )
+        return {
+            "confirmed": False,
+            "error": str(exc),
+            "error_code": "INSUFFICIENT_SELLER_STOCK",
+            "draft_id": draft_id,
+        }
+
     confirmed_orders: list[ConfirmedOrder] = []
+    order_id_by_seller: dict[str, str] = {}
     for group in draft.orders:
         order_id = f"ord_{draft_id}_{group.supplier_id}"
         dispatch_res = await services.comms.dispatch_order(shop_id, order_id, draft_id, group)
@@ -348,6 +423,8 @@ async def execute_confirmed_order(
         confirmed_order = ConfirmedOrder(
             order_id=order_id,
             draft_id=draft_id,
+            buyer_shop_id=shop_id,
+            seller_shop_id=group.seller_shop_id,
             supplier_id=group.supplier_id,
             supplier_name=group.supplier_name,
             items=group.items,
@@ -358,6 +435,9 @@ async def execute_confirmed_order(
             external_ref=dispatch_res.external_ref,
         )
         await firestore.save_confirmed_order(shop_id, confirmed_order)
+        if group.seller_shop_id:
+            order_id_by_seller[group.seller_shop_id] = order_id
+            await firestore.save_sales_order(group.seller_shop_id, confirmed_order)
         confirmed_orders.append(confirmed_order)
 
         await services.pubsub.publish_event(
@@ -366,6 +446,61 @@ async def execute_confirmed_order(
             {
                 **confirmed_order.model_dump(mode="json"),
                 "confirmation_source": confirmation_source,
+                "on_credit": on_credit,
+            },
+        )
+
+        if on_credit and group.subtotal_inr > 0:
+            khata_id = group.seller_shop_id or group.supplier_id
+            existing_khata = await firestore.get_khata_user(shop_id, khata_id)
+            if existing_khata is None:
+                await firestore.upsert_khata_user(
+                    shop_id,
+                    KhataUser(
+                        user_id=khata_id,
+                        user_name=group.supplier_name,
+                        aliases=[group.supplier_name.strip().lower()],
+                        phone=group.contact_target,
+                        party_type="shopkeeper" if group.seller_shop_id else "supplier",
+                        shop_id=group.seller_shop_id,
+                        balance_due_inr=0.0,
+                        updated_at=utc_now(),
+                    ),
+                )
+            updated_khata, khata_entry = await firestore.record_khata_entry_atomic(
+                shop_id=shop_id,
+                user_id=khata_id,
+                amount_inr=group.subtotal_inr,
+                entry_type="credit",
+                note=f"Order {order_id}",
+            )
+            await services.pubsub.publish_event(
+                "khata.updated",
+                shop_id,
+                {
+                    "user_id": updated_khata.user_id,
+                    "user_name": updated_khata.user_name,
+                    "party_type": updated_khata.party_type,
+                    "entry_id": khata_entry.entry_id,
+                    "entry_type": khata_entry.entry_type,
+                    "amount_inr": khata_entry.amount_inr,
+                    "balance_due_inr": updated_khata.balance_due_inr,
+                    "note": khata_entry.note,
+                },
+            )
+
+    for seller_shop_id, item, _, updated_seller_sku in fulfilled:
+        await services.pubsub.publish_event(
+            "inventory.updated",
+            seller_shop_id,
+            {
+                "sku_id": updated_seller_sku.sku_id,
+                "sku_name": updated_seller_sku.name,
+                "qty_delta": -item.qty,
+                "new_qty": updated_seller_sku.current_qty,
+                "unit": updated_seller_sku.unit,
+                "unit_price_inr": updated_seller_sku.last_cost_price,
+                "reason": f"resale_order:{order_id_by_seller.get(seller_shop_id, draft_id)}",
             },
         )
 

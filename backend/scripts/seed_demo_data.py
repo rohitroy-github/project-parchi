@@ -24,7 +24,6 @@ from app.schemas.domain import (
     SalesDailyRow,
     ShopMetadata,
     SupplierQuote,
-    Vendor,
     slugify_identifier,
 )
 from app.services.bigquery_client import BigQueryClient
@@ -466,44 +465,54 @@ def get_demo_skus(now: datetime | None = None) -> list[SKU]:
 
 
 def get_demo_khata_users(now: datetime | None = None) -> list[KhataUser]:
-    """Return seeded khata counterparty accounts including mandatory sharma_ji."""
+    """Return seeded payable khata accounts (debt owed to suppliers & fellow shopkeepers)."""
     ts = now or datetime.now(timezone.utc)
     return [
         KhataUser(
-            user_id="sharma_ji",
-            user_name="Sharma ji",
-            aliases=["sharma", "sharma ji", "sharmaji"],
-            phone="+919830011223",
-            party_type="customer",
-            balance_due_inr=450.0,
+            user_id="gupta_traders",
+            user_name="Gupta Traders",
+            aliases=["gupta", "gupta traders", "gupta ji", "rajesh gupta"],
+            phone="+919831000001",
+            party_type="shopkeeper",
+            shop_id="shop_gupta_traders",
+            balance_due_inr=4500.0,
             updated_at=ts,
         ),
         KhataUser(
-            user_id="verma_ji",
-            user_name="Verma ji",
-            aliases=["verma", "verma ji", "vermaji"],
-            phone="+919830044556",
-            party_type="customer",
-            balance_due_inr=280.0,
+            user_id="sharma_wholesale",
+            user_name="Sharma Wholesale",
+            aliases=["sharma", "sharma wholesale", "sharma ji", "sharmaji", "mahesh sharma"],
+            phone="+919831000002",
+            party_type="shopkeeper",
+            shop_id="shop_sharma_wholesale",
+            balance_due_inr=2800.0,
             updated_at=ts,
         ),
         KhataUser(
-            user_id="mishra_didi",
-            user_name="Sunita Mishra",
-            aliases=["mishra didi", "sunita ji", "mishra ji"],
-            phone="+919830077889",
-            party_type="customer",
-            balance_due_inr=125.0,
+            user_id="metro_dairy",
+            user_name="Metro Dairy Distributors",
+            aliases=["metro", "metro dairy", "dairy", "vikram singh"],
+            phone="+919831000003",
+            party_type="shopkeeper",
+            shop_id="shop_metro_dairy",
+            balance_due_inr=1250.0,
+            updated_at=ts,
+        ),
+        KhataUser(
+            user_id="kolkata_oil_mill",
+            user_name="Kolkata Oil Mill",
+            aliases=["oil mill", "kolkata oil mill", "mill"],
+            phone="+919831000099",
+            party_type="supplier",
+            shop_id=None,
+            balance_due_inr=3200.0,
             updated_at=ts,
         ),
     ]
 
 
-get_demo_customers = get_demo_khata_users
-
-
-def _city_coords(city: str, vendor_id: str) -> tuple[float | None, float | None]:
-    """Return deterministic coordinates for seeded Kolkata demo suppliers."""
+def _city_coords(city: str, shop_slug: str) -> tuple[float | None, float | None]:
+    """Return deterministic coordinates for seeded Kolkata demo peer shops."""
     if normalize_city(city) != "kolkata":
         return None, None
     coords = {
@@ -511,77 +520,83 @@ def _city_coords(city: str, vendor_id: str) -> tuple[float | None, float | None]
         "sharma_wholesale": (22.5550, 88.3520),
         "metro_dairy": (22.5665, 88.3810),
     }
-    return coords.get(vendor_id, (22.5726, 88.3639))
+    return coords.get(shop_slug, (22.5726, 88.3639))
 
 
-def get_demo_vendors(
+def get_demo_peer_shops(
     demo_email: str | None = None,
     *,
     city: str = "Kolkata",
     now: datetime | None = None,
-) -> list[Vendor]:
-    """Return independent wholesale vendors (no shop opened) for demo seeding."""
-    ts_iso = (now or datetime.now(timezone.utc)).isoformat()
+) -> list[tuple[ShopMetadata, list[SKU]]]:
+    """Return peer kirana shops with excess inventory available for inter-shop resale."""
+    ts = now or datetime.now(timezone.utc)
+    ts_iso = ts.isoformat()
     supplier_email = demo_email or "demo.supplier@example.com"
     norm_city = normalize_city(city)
     suffix = "" if norm_city in ("", "kolkata") else f"_{slugify_identifier(norm_city)}"
 
-    def _vendor(
-        base_id: str,
-        name: str,
-        owner: str,
+    base_skus_by_id = {sku.sku_id: sku for sku in get_demo_skus(ts)}
+
+    def _excess_skus(sku_ids: list[str], qty: float = 200.0) -> list[SKU]:
+        items: list[SKU] = []
+        for sid in sku_ids:
+            template = base_skus_by_id[sid]
+            items.append(
+                template.model_copy(
+                    update={
+                        "current_qty": qty,
+                        "days_left": round(qty / max(template.avg_daily_burn, 0.5), 2),
+                        "updated_at": ts,
+                    }
+                )
+            )
+        return items
+
+    def _peer(
+        base_slug: str,
+        shop_name: str,
+        owner_name: str,
         phone: str,
-        email: str,
-        channel: str,
-        target: str,
-    ) -> Vendor:
-        lat, lng = _city_coords(city, base_id)
-        return Vendor(
-            vendor_id=f"{base_id}{suffix}",
-            user_id=None,
-            shop_id=None,
-            vendor_type="independent",
-            vendor_name=name,
-            owner_name=owner,
+        sku_ids: list[str],
+    ) -> tuple[ShopMetadata, list[SKU]]:
+        lat, lng = _city_coords(city, base_slug)
+        shop_id = f"shop_{base_slug}{suffix}"
+        meta = ShopMetadata(
+            shop_id=shop_id,
+            owner_uid=f"owner_{base_slug}{suffix}",
+            shopkeeper_name=owner_name,
+            shop_name=shop_name,
             phone=phone,
-            email=email,
+            email=supplier_email,
             city=city,
             latitude=lat,
             longitude=lng,
-            preferred_channel=channel,  # type: ignore[arg-type]
-            contact_target=target,
-            active=True,
             created_at=ts_iso,
-            updated_at=ts_iso,
         )
+        return meta, _excess_skus(sku_ids)
 
     return [
-        _vendor(
+        _peer(
             "gupta_traders",
             "Gupta Traders",
             "Rajesh Gupta",
             "+919831000001",
-            supplier_email,
-            "call",
-            "+919831000001",
+            ["mustard_oil_1l", "cheeni_1kg", "atta_5kg", "chana_dal_1kg"],
         ),
-        _vendor(
+        _peer(
             "sharma_wholesale",
             "Sharma Wholesale",
             "Mahesh Sharma",
             "+919831000002",
-            supplier_email,
-            "whatsapp",
-            "+919831000002",
+            ["mustard_oil_1l", "cheeni_1kg", "atta_5kg", "chana_dal_1kg"],
         ),
-        _vendor(
+        _peer(
             "metro_dairy",
             "Metro Dairy Distributors",
             "Vikram Singh",
             "+919831000003",
-            supplier_email,
-            "whatsapp",
-            "+919831000003",
+            ["amul_butter_100g", "amul_milk_1l", "amul_ghee_500ml"],
         ),
     ]
 
@@ -631,7 +646,7 @@ def get_demo_quotes(
     *,
     city: str = "Kolkata",
 ) -> list[SupplierQuote]:
-    """Return today's unified supplier_quotes matching docs/BACKEND_SPEC.md Section 3.3."""
+    """Return today's peer-shop excess-stock resale quotes matching docs/BACKEND_SPEC.md Section 3.3."""
     today_iso = date.today().isoformat()
     supplier_email = demo_email or "demo.supplier@example.com"
     norm_city = normalize_city(city)
@@ -639,8 +654,9 @@ def get_demo_quotes(
 
     def _quote(
         quote_id: str,
-        vendor_id: str,
+        shop_slug: str,
         supplier_name: str,
+        owner_name: str,
         channel: str,
         contact_target: str,
         sku_id: str,
@@ -650,16 +666,17 @@ def get_demo_quotes(
         eta: int,
         credit_days: int,
     ) -> SupplierQuote:
-        lat, lng = _city_coords(city, vendor_id)
-        phone = "+919831000001" if vendor_id == "gupta_traders" else "+919831000002"
+        lat, lng = _city_coords(city, shop_slug)
+        phone = "+919831000001" if shop_slug == "gupta_traders" else "+919831000002"
+        peer_shop_id = f"shop_{shop_slug}{suffix}"
+        peer_owner_uid = f"owner_{shop_slug}{suffix}"
         return SupplierQuote(
             quote_id=f"{quote_id}{suffix}",
-            shop_id=None,
-            owner_id=None,
-            vendor_id=vendor_id,
-            supplier_id=vendor_id,
+            shop_id=peer_shop_id,
+            owner_id=peer_owner_uid,
+            supplier_id=peer_shop_id,
             supplier_name=supplier_name,
-            source_type="independent_vendor",
+            source_type="shop_resale",
             article_id=sku_id,
             sku_id=sku_id,
             item=item,
@@ -677,14 +694,12 @@ def get_demo_quotes(
             credit_days=credit_days,
             valid_date=today_iso,
             seller=QuoteSellerInfo(
-                vendor_id=vendor_id,
-                user_id=None,
-                shop_id=None,
+                user_id=peer_owner_uid,
+                shop_id=peer_shop_id,
                 shop_name=supplier_name,
-                shopkeeper_name="",
+                shopkeeper_name=owner_name,
                 phone=phone,
                 city=city,
-                vendor_type="independent",
             ),
         )
 
@@ -694,6 +709,7 @@ def get_demo_quotes(
             "quote_mustard_gupta",
             "gupta_traders",
             "Gupta Traders",
+            "Rajesh Gupta",
             "call",
             "+919831000001",
             "mustard_oil_1l",
@@ -707,6 +723,7 @@ def get_demo_quotes(
             "quote_mustard_sharma",
             "sharma_wholesale",
             "Sharma Wholesale",
+            "Mahesh Sharma",
             "whatsapp",
             "+919831000002",
             "mustard_oil_1l",
@@ -721,6 +738,7 @@ def get_demo_quotes(
             "quote_cheeni_gupta",
             "gupta_traders",
             "Gupta Traders",
+            "Rajesh Gupta",
             "call",
             "+919831000001",
             "cheeni_1kg",
@@ -734,6 +752,7 @@ def get_demo_quotes(
             "quote_cheeni_sharma",
             "sharma_wholesale",
             "Sharma Wholesale",
+            "Mahesh Sharma",
             "whatsapp",
             "+919831000002",
             "cheeni_1kg",
@@ -748,6 +767,7 @@ def get_demo_quotes(
             "quote_atta_sharma",
             "sharma_wholesale",
             "Sharma Wholesale",
+            "Mahesh Sharma",
             "whatsapp",
             "+919831000002",
             "atta_5kg",
@@ -761,6 +781,7 @@ def get_demo_quotes(
             "quote_atta_gupta",
             "gupta_traders",
             "Gupta Traders",
+            "Rajesh Gupta",
             "gmail",
             supplier_email,
             "atta_5kg",
@@ -775,6 +796,7 @@ def get_demo_quotes(
             "quote_dal_gupta",
             "gupta_traders",
             "Gupta Traders",
+            "Rajesh Gupta",
             "call",
             "+919831000001",
             "chana_dal_1kg",
@@ -788,6 +810,7 @@ def get_demo_quotes(
             "quote_dal_sharma",
             "sharma_wholesale",
             "Sharma Wholesale",
+            "Mahesh Sharma",
             "whatsapp",
             "+919831000002",
             "chana_dal_1kg",
@@ -840,14 +863,13 @@ async def seed_shop_demo_data(
     seed_bigquery: bool = True,
     city: str = "Kolkata",
     seed_shop_meta: bool = True,
+    seed_peer_shops: bool = True,
 ) -> dict[str, int]:
-    """Idempotently seed Firestore, unified supplier_quotes, vendors, and BigQuery."""
+    """Idempotently seed Firestore, peer kirana shops, resale quotes, and BigQuery."""
     now = datetime.now(timezone.utc)
     skus = get_demo_skus(now)
     khata_users = get_demo_khata_users(now)
     invoices = get_demo_invoices(now)
-    vendors = get_demo_vendors(demo_email=demo_email, city=city, now=now)
-    quotes = get_demo_quotes(demo_email=demo_email, city=city)
 
     if seed_shop_meta and shop_id == DEMO_SHOP_ID:
         existing_meta = await firestore_client.get_shop_metadata(shop_id)
@@ -857,7 +879,6 @@ async def seed_shop_demo_data(
                 ShopMetadata(
                     shop_id=shop_id,
                     owner_uid="demo_owner",
-                    vendor_id="demo_owner",
                     shopkeeper_name="Demo Shopkeeper",
                     shop_name="Parchi Demo Kirana",
                     phone="9830011223",
@@ -868,25 +889,6 @@ async def seed_shop_demo_data(
                     created_at=now.isoformat(),
                 )
             )
-            await firestore_client.upsert_vendor(
-                Vendor(
-                    vendor_id="demo_owner",
-                    user_id="demo_owner",
-                    shop_id=shop_id,
-                    vendor_type="shopkeeper",
-                    vendor_name="Parchi Demo Kirana",
-                    owner_name="Demo Shopkeeper",
-                    phone="9830011223",
-                    email=supplier_email,
-                    city=city,
-                    latitude=22.5726 if normalize_city(city) == "kolkata" else None,
-                    longitude=88.3639 if normalize_city(city) == "kolkata" else None,
-                    preferred_channel="whatsapp",
-                    contact_target="9830011223",
-                    created_at=now.isoformat(),
-                    updated_at=now.isoformat(),
-                )
-            )
 
     for sku in skus:
         await firestore_client.upsert_sku(shop_id, sku)
@@ -894,10 +896,20 @@ async def seed_shop_demo_data(
         await firestore_client.upsert_khata_user(shop_id, khata_user)
     for invoice in invoices:
         await firestore_client.save_invoice(shop_id, invoice)
-    for vendor in vendors:
-        await firestore_client.upsert_vendor(vendor)
-    for quote in quotes:
-        await firestore_client.upsert_supplier_quote(quote)
+
+    peer_shops_count = 0
+    quotes_count = 0
+    if seed_peer_shops:
+        peer_shops = get_demo_peer_shops(demo_email=demo_email, city=city, now=now)
+        quotes = get_demo_quotes(demo_email=demo_email, city=city)
+        for peer_meta, peer_skus in peer_shops:
+            await firestore_client.create_shop_metadata(peer_meta)
+            for peer_sku in peer_skus:
+                await firestore_client.upsert_sku(peer_meta.shop_id, peer_sku)
+        for quote in quotes:
+            await firestore_client.create_resale_quote_atomic(quote.shop_id, quote)
+        peer_shops_count = len(peer_shops)
+        quotes_count = len(quotes)
 
     bq_rows_count = 0
     if seed_bigquery and bigquery_client is not None:
@@ -907,10 +919,9 @@ async def seed_shop_demo_data(
     summary = {
         "skus": len(skus),
         "khata_users": len(khata_users),
-        "customers": len(khata_users),
         "invoices": len(invoices),
-        "vendors": len(vendors),
-        "quotes": len(quotes),
+        "peer_shops": peer_shops_count,
+        "quotes": quotes_count,
         "bigquery_sales_rows": bq_rows_count,
     }
     logger.info("Seeded demo data", extra={"shop_id": shop_id, **summary})

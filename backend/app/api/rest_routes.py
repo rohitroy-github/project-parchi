@@ -23,10 +23,14 @@ from app.schemas.protocol import (
     OrderCancelResponse,
     OrderConfirmRequest,
     OrderConfirmResponse,
+    OrderReceiveResponse,
+    OrderStageRequest,
+    OrderStageResponse,
     OrdersListResponse,
     SKUCreateRequest,
     SKUUpdateRequest,
 )
+from app.services.firestore_client import DocumentNotFoundError
 from app.telemetry import traced_span
 from app.tools import get_services
 from app.tools.clerk_tools import (
@@ -36,7 +40,11 @@ from app.tools.clerk_tools import (
     scan_supplier_bill,
 )
 from app.tools.forecast_tools import get_stockout_risks
-from app.tools.procurement_tools import cancel_order_draft, execute_confirmed_order
+from app.tools.procurement_tools import (
+    cancel_order_draft,
+    execute_confirmed_order,
+    stage_best_price_order,
+)
 
 logger = get_logger(__name__)
 
@@ -205,7 +213,7 @@ async def delete_inventory_item(shop_id: str, sku_id: str) -> dict[str, object]:
 
 @router.get("/api/v1/shops/{shop_id}/orders", response_model=OrdersListResponse)
 async def list_orders(shop_id: str) -> OrdersListResponse:
-    """List confirmed purchase orders for a shop sorted newest first."""
+    """List confirmed purchase orders placed by a shop sorted newest first."""
     orders = await get_services().firestore.list_confirmed_orders(shop_id)
     orders.sort(key=lambda o: o.created_at, reverse=True)
     return OrdersListResponse(
@@ -213,6 +221,70 @@ async def list_orders(shop_id: str) -> OrdersListResponse:
         orders=orders,
         total_count=len(orders),
     )
+
+
+@router.get("/api/v1/shops/{shop_id}/sales-orders", response_model=OrdersListResponse)
+async def list_sales_orders(shop_id: str) -> OrdersListResponse:
+    """List incoming resale orders placed by other shopkeepers for this shop's excess stock."""
+    orders = await get_services().firestore.list_sales_orders(shop_id)
+    return OrdersListResponse(
+        shop_id=shop_id,
+        orders=orders,
+        total_count=len(orders),
+    )
+
+
+@router.post("/api/v1/shops/{shop_id}/orders/stage", response_model=OrderStageResponse)
+async def stage_order(shop_id: str, payload: OrderStageRequest) -> OrderStageResponse:
+    """Compare peer-shop resale quotes and stage a pending order draft via REST."""
+    session_id = payload.session_id or f"rest_{uuid.uuid4().hex[:10]}"
+    items_payload = [item.model_dump(mode="python") for item in payload.items]
+    with traced_span("rest.stage_order", attributes={"shop_id": shop_id, "item_count": len(items_payload)}):
+        result = await stage_best_price_order(
+            shop_id=shop_id,
+            session_id=session_id,
+            items=items_payload,
+        )
+        return OrderStageResponse.model_validate(result)
+
+
+@router.post(
+    "/api/v1/shops/{shop_id}/orders/{order_id}/receive",
+    response_model=OrderReceiveResponse,
+)
+async def receive_order(shop_id: str, order_id: str) -> OrderReceiveResponse:
+    """Mark a confirmed purchase order as received and add its items to buyer inventory."""
+    services = get_services()
+    with traced_span("rest.receive_order", attributes={"shop_id": shop_id, "order_id": order_id}):
+        try:
+            order, already_received, updated_skus = (
+                await services.firestore.mark_confirmed_order_received_atomic(shop_id, order_id)
+            )
+        except DocumentNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+        if not already_received:
+            item_qty_by_sku = {item.sku_id: item.qty for item in order.items}
+            for u_sku in updated_skus:
+                await services.pubsub.publish_event(
+                    "inventory.updated",
+                    shop_id,
+                    {
+                        "sku_id": u_sku.sku_id,
+                        "sku_name": u_sku.name,
+                        "qty_delta": item_qty_by_sku.get(u_sku.sku_id, 0.0),
+                        "new_qty": u_sku.current_qty,
+                        "unit": u_sku.unit,
+                        "unit_price_inr": u_sku.last_cost_price,
+                        "reason": f"order_received:{order_id}",
+                    },
+                )
+
+        return OrderReceiveResponse(
+            order=order,
+            already_received=already_received,
+            updated_skus=[u.sku_id for u in updated_skus],
+        )
 
 
 @router.post(
@@ -226,18 +298,21 @@ async def confirm_order(
 ) -> OrderConfirmResponse:
     """Confirm a staged procurement draft atomically and dispatch supplier POs."""
     confirmation_source = body.confirmation_source if body is not None else "tap"
+    on_credit = body.on_credit if body is not None else False
     with traced_span(
         "rest.confirm_order",
         attributes={
             "shop_id": shop_id,
             "draft_id": draft_id,
             "confirmation_source": confirmation_source,
+            "on_credit": on_credit,
         },
     ):
         result = await execute_confirmed_order(
             shop_id=shop_id,
             draft_id=draft_id,
             confirmation_source=confirmation_source,
+            on_credit=on_credit,
         )
         if not result.get("confirmed", False):
             error_code = result.get("error_code")

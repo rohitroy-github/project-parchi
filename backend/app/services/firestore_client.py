@@ -23,7 +23,6 @@ from app.schemas.domain import (
     ShopMetadata,
     ShopProfile,
     SupplierQuote,
-    Vendor,
 )
 from app.services.geo import geohash_query_prefixes, haversine_km, normalize_city
 
@@ -62,6 +61,14 @@ class DraftExpiredError(DraftStateError):
 
 class EmailAlreadyExistsError(ValueError):
     """Raised when registering an email that already has an account."""
+
+
+class InsufficientStockError(ValueError):
+    """Raised when a shop lacks enough inventory for a resale quote or order."""
+
+
+class QuoteUnavailableError(ValueError):
+    """Raised when a resale quote is inactive or has insufficient remaining qty."""
 
 
 def normalize_hinglish_text(text: str) -> str:
@@ -200,9 +207,6 @@ def match_khata_user_from_list(
     return best_user, round(best_score, 2)
 
 
-match_customer_from_list = match_khata_user_from_list
-
-
 def _ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
@@ -235,7 +239,6 @@ class _InMemoryShopStore:
         self.shops: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
         self.khata_entries: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
         self.supplier_quotes: dict[str, dict[str, Any]] = {}
-        self.vendors: dict[str, dict[str, Any]] = {}
         self.auth_accounts: dict[str, dict[str, Any]] = {}
         self.users: dict[str, dict[str, Any]] = {}
         self.shop_metadata: dict[str, dict[str, Any]] = {}
@@ -288,8 +291,8 @@ class FirestoreClient:
     def _supplier_quotes_col(self) -> Any:
         return self._get_db().collection("supplier_quotes")
 
-    def _vendors_col(self) -> Any:
-        return self._get_db().collection("vendors")
+    def _shops_col(self) -> Any:
+        return self._get_db().collection("shops")
 
     # --- Inventory Operations ---
 
@@ -513,14 +516,41 @@ class FirestoreClient:
             return None
         return KhataUser.model_validate(snap.to_dict())
 
-    async def list_khata_users(self, shop_id: str) -> list[KhataUser]:
-        """List all khata counterparty accounts for a shop."""
+    async def list_khata_users(
+        self,
+        shop_id: str,
+        *,
+        party_type: str | None = None,
+    ) -> list[KhataUser]:
+        """List all supplier/shopkeeper debt accounts for a shop."""
         if self._memory is not None:
             docs = self._memory.collection(shop_id, "khata").values()
-            return [KhataUser.model_validate(doc) for doc in docs]
+            users = [KhataUser.model_validate(doc) for doc in docs]
+        else:
+            col = self._shop_ref(shop_id).collection("khata")
+            query = col.where("party_type", "==", party_type) if party_type else col
+            users = [KhataUser.model_validate(snap.to_dict()) async for snap in query.stream()]
+        if party_type:
+            users = [u for u in users if u.party_type == party_type]
+        return users
 
-        snaps = self._shop_ref(shop_id).collection("khata").stream()
-        return [KhataUser.model_validate(snap.to_dict()) async for snap in snaps]
+    async def delete_khata_user(self, shop_id: str, user_id: str) -> bool:
+        """Delete a khata payable account and its entries. Returns True if it existed."""
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                existed = self._memory.collection(shop_id, "khata").pop(user_id, None) is not None
+                shop_entries = self._memory.khata_entries.get(shop_id, {})
+                shop_entries.pop(user_id, None)
+                return existed
+
+        user_ref = self._shop_ref(shop_id).collection("khata").document(user_id)
+        snap = await user_ref.get()
+        if not snap.exists:
+            return False
+        async for entry_snap in user_ref.collection("entries").stream():
+            await user_ref.collection("entries").document(entry_snap.id).delete()
+        await user_ref.delete()
+        return True
 
     async def resolve_khata_user(
         self,
@@ -559,10 +589,10 @@ class FirestoreClient:
         entry_type: KhataEntryType = "credit",
         note: str = "",
         *,
-        customer_id: str | None = None,
+        supplier_id: str | None = None,
     ) -> tuple[KhataUser, KhataEntry]:
-        """Atomically update khata/{user_id} balance and write khata/{user_id}/entries/{entry_id}."""
-        resolved_user_id = (user_id or customer_id or "").strip()
+        """Atomically update khata/{user_id} debt balance and write khata/{user_id}/entries/{entry_id}."""
+        resolved_user_id = (user_id or supplier_id or "").strip()
         if not resolved_user_id:
             raise ValueError("user_id is required")
         if amount_inr <= 0:
@@ -624,24 +654,6 @@ class FirestoreClient:
         updated_data = await _txn(transaction)
         return KhataUser.model_validate(updated_data), entry
 
-    # Backward-compatible aliases for khata customer helpers
-    async def upsert_customer(self, shop_id: str, customer: KhataUser) -> KhataUser:
-        return await self.upsert_khata_user(shop_id, customer)
-
-    async def get_customer(self, shop_id: str, customer_id: str) -> KhataUser | None:
-        return await self.get_khata_user(shop_id, customer_id)
-
-    async def list_khata_customers(self, shop_id: str) -> list[KhataUser]:
-        return await self.list_khata_users(shop_id)
-
-    async def resolve_customer(
-        self,
-        shop_id: str,
-        customer_query: str,
-        min_score: float = 72.0,
-    ) -> tuple[KhataUser | None, float]:
-        return await self.resolve_khata_user(shop_id, customer_query, min_score=min_score)
-
     # --- Invoices ---
 
     async def save_invoice(self, shop_id: str, invoice: Invoice) -> Invoice:
@@ -669,77 +681,58 @@ class FirestoreClient:
         snaps = self._shop_ref(shop_id).collection("invoices").stream()
         return [Invoice.model_validate(snap.to_dict()) async for snap in snaps]
 
-    # --- Vendors (Shopkeeper-Vendors & Independent Vendors) ---
+    # --- Shop Directory & Excess-Stock Resale Quotes ---
 
-    async def upsert_vendor(self, vendor: Vendor) -> Vendor:
-        """Create or update a vendor document under top-level vendors/{vendor_id}."""
-        data = vendor.model_dump(mode="python")
-        if self._memory is not None:
-            async with self._memory.lock_for("__vendors__"):
-                self._memory.vendors[vendor.vendor_id] = data
-            return vendor
-
-        await self._vendors_col().document(vendor.vendor_id).set(_to_firestore_geo_payload(data))
-        return vendor
-
-    async def get_vendor(self, vendor_id: str) -> Vendor | None:
-        """Fetch a vendor by vendor_id from top-level vendors/{vendor_id}."""
-        if self._memory is not None:
-            raw = self._memory.vendors.get(vendor_id)
-            return Vendor.model_validate(raw) if raw else None
-
-        snap = await self._vendors_col().document(vendor_id).get()
-        if not snap.exists:
-            return None
-        return Vendor.model_validate(snap.to_dict())
-
-    async def list_vendors(
+    async def list_shops(
         self,
         *,
         city: str | None = None,
-        vendor_type: str | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
         radius_km: float | None = None,
-    ) -> list[Vendor]:
-        """List vendors optionally filtered by city, vendor_type, or distance."""
+    ) -> list[ShopMetadata]:
+        """List shop tenants optionally filtered by city or distance."""
         norm_city = normalize_city(city)
         if self._memory is not None:
-            vendors = [Vendor.model_validate(doc) for doc in self._memory.vendors.values()]
+            shops = [
+                ShopMetadata.model_validate(doc)
+                for doc in self._memory.shop_metadata.values()
+                if "shop_id" in doc
+            ]
         else:
-            query: Any = self._vendors_col()
+            query: Any = self._shops_col()
             if norm_city:
                 query = query.where("normalized_city", "==", norm_city)
-            if vendor_type:
-                query = query.where("vendor_type", "==", vendor_type)
-            vendors = [Vendor.model_validate(snap.to_dict()) async for snap in query.stream()]
+            shops = []
+            async for snap in query.stream():
+                raw = snap.to_dict() or {}
+                if "shop_id" in raw:
+                    shops.append(ShopMetadata.model_validate(raw))
 
-        filtered: list[Vendor] = []
-        for vendor in vendors:
-            if norm_city and vendor.normalized_city != norm_city:
-                continue
-            if vendor_type and vendor.vendor_type != vendor_type:
+        filtered: list[ShopMetadata] = []
+        for shop in shops:
+            if norm_city and shop.normalized_city != norm_city:
                 continue
             if latitude is not None and longitude is not None:
-                if vendor.latitude is None or vendor.longitude is None:
+                if shop.latitude is None or shop.longitude is None:
                     continue
-                dist = haversine_km(latitude, longitude, vendor.latitude, vendor.longitude)
+                dist = haversine_km(latitude, longitude, shop.latitude, shop.longitude)
                 if radius_km is not None and dist > radius_km:
                     continue
-            filtered.append(vendor)
+            filtered.append(shop)
 
         if latitude is not None and longitude is not None:
             filtered.sort(
-                key=lambda v: (
-                    haversine_km(latitude, longitude, v.latitude or 0.0, v.longitude or 0.0),
-                    v.vendor_id,
+                key=lambda s: (
+                    haversine_km(latitude, longitude, s.latitude or 0.0, s.longitude or 0.0),
+                    s.shop_id,
                 )
             )
         else:
-            filtered.sort(key=lambda v: v.vendor_id)
+            filtered.sort(key=lambda s: s.shop_id)
         return filtered
 
-    # --- Unified Supplier Quotes & Atomic Resale Quotes Sync ---
+    # --- Unified Supplier Quotes & Atomic Inventory-Backed Resale Quotes ---
 
     def _quote_storage_payload(self, quote: SupplierQuote) -> dict[str, Any]:
         """Build canonical storage dict (excluding runtime-only distance_km)."""
@@ -750,7 +743,9 @@ class FirestoreClient:
     ) -> SupplierQuote:
         """Apply partial updates onto an existing quote while keeping paired fields synced."""
         merged = dict(existing_raw)
-        clean_updates = {k: v for k, v in updates.items() if k != "quote_id"}
+        clean_updates = {
+            k: v for k, v in updates.items() if k not in {"quote_id", "shop_id", "source_type"}
+        }
         if "price" in clean_updates and "unit_price_inr" not in clean_updates:
             clean_updates["unit_price_inr"] = clean_updates["price"]
         if "unit_price_inr" in clean_updates and "price" not in clean_updates:
@@ -800,6 +795,331 @@ class FirestoreClient:
 
         await _txn(transaction)
         return normalized
+
+    async def create_resale_quote_from_inventory_atomic(
+        self,
+        shop_id: str,
+        quote: SupplierQuote,
+    ) -> SupplierQuote:
+        """Verify shop inventory availability and atomically create a synced resale quote."""
+        normalized = SupplierQuote.model_validate(
+            {
+                **self._quote_storage_payload(quote),
+                "shop_id": shop_id,
+                "source_type": "shop_resale",
+            }
+        )
+        sku_id = normalized.sku_id or normalized.article_id
+        data = self._quote_storage_payload(normalized)
+
+        def _validate_stock(sku_raw: dict[str, Any] | None, existing_quotes: list[SupplierQuote]) -> None:
+            if sku_raw is None:
+                raise DocumentNotFoundError(f"SKU '{sku_id}' not found in shop '{shop_id}'")
+            sku = SKU.model_validate(sku_raw)
+            if normalized.status == "active":
+                already_listed = sum(
+                    q.qty
+                    for q in existing_quotes
+                    if q.quote_id != normalized.quote_id
+                    and (q.sku_id == sku.sku_id or q.article_id == sku.sku_id)
+                    and q.status == "active"
+                )
+                available = max(0.0, round(sku.current_qty - already_listed, 4))
+                if normalized.qty > available:
+                    raise InsufficientStockError(
+                        f"Insufficient inventory for '{sku.sku_id}': requested {normalized.qty:g}, "
+                        f"available {available:g} (current_qty={sku.current_qty:g}, already_listed={already_listed:g})"
+                    )
+
+        if self._memory is not None:
+            async with self._memory.lock_for("__quotes__"):
+                async with self._memory.lock_for(shop_id):
+                    sku_raw = self._memory.collection(shop_id, "inventory").get(sku_id)
+                    existing_quotes = [
+                        SupplierQuote.model_validate(doc)
+                        for doc in self._memory.collection(shop_id, "resale_quotes").values()
+                    ]
+                    _validate_stock(sku_raw, existing_quotes)
+                    self._memory.collection(shop_id, "resale_quotes")[normalized.quote_id] = copy.deepcopy(data)
+                    self._memory.supplier_quotes[normalized.quote_id] = copy.deepcopy(data)
+            return normalized
+
+        existing_quotes = await self.list_shop_resale_quotes(shop_id)
+        db = self._get_db()
+        sku_ref = self._shop_ref(shop_id).collection("inventory").document(sku_id)
+        resale_ref = self._shop_ref(shop_id).collection("resale_quotes").document(normalized.quote_id)
+        supplier_ref = self._supplier_quotes_col().document(normalized.quote_id)
+        firestore_data = _to_firestore_geo_payload(data)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> None:
+            sku_snap = await sku_ref.get(transaction=txn)
+            sku_raw = sku_snap.to_dict() if sku_snap.exists else None
+            _validate_stock(sku_raw, existing_quotes)
+            txn.set(resale_ref, firestore_data)
+            txn.set(supplier_ref, firestore_data)
+
+        await _txn(transaction)
+        return normalized
+
+    async def update_resale_quote_from_inventory_atomic(
+        self,
+        shop_id: str,
+        quote_id: str,
+        updates: dict[str, Any],
+    ) -> tuple[SupplierQuote, SKU | None, float]:
+        """Atomically update a resale quote and adjust seller inventory when marked sold/reactivated."""
+        now = datetime.now(timezone.utc)
+
+        def _compute_update(
+            existing_raw: dict[str, Any] | None,
+            sku_raw: dict[str, Any] | None,
+            other_quotes: list[SupplierQuote],
+        ) -> tuple[SupplierQuote, SKU | None, float]:
+            if existing_raw is None:
+                raise DocumentNotFoundError(
+                    f"Resale quote '{quote_id}' not found in shop '{shop_id}'"
+                )
+            existing = SupplierQuote.model_validate(existing_raw)
+            updated = self._merge_quote_updates(existing_raw, updates)
+            target_sku_id = updated.sku_id or updated.article_id
+            if sku_raw is None:
+                raise DocumentNotFoundError(
+                    f"SKU '{target_sku_id}' not found in shop '{shop_id}'"
+                )
+            sku = SKU.model_validate(sku_raw)
+
+            stock_delta = 0.0
+            new_sku = sku
+            if existing.status != "sold" and updated.status == "sold":
+                stock_delta = -min(sku.current_qty, updated.qty)
+            elif existing.status == "sold" and updated.status == "active":
+                if updated.qty <= 0:
+                    raise InsufficientStockError(
+                        "Cannot reactivate a depleted quote with qty <= 0; provide a positive qty"
+                    )
+                if existing.qty > 0:
+                    stock_delta = existing.qty
+
+            if stock_delta != 0.0:
+                new_qty = max(0.0, round(sku.current_qty + stock_delta, 4))
+                days_left = (
+                    round(new_qty / sku.avg_daily_burn, 2)
+                    if sku.avg_daily_burn > 0
+                    else sku.days_left
+                )
+                new_sku = sku.model_copy(
+                    update={"current_qty": new_qty, "days_left": days_left, "updated_at": now}
+                )
+
+            if updated.status == "active":
+                already_listed = sum(
+                    q.qty
+                    for q in other_quotes
+                    if q.quote_id != quote_id
+                    and (q.sku_id == sku.sku_id or q.article_id == sku.sku_id)
+                    and q.status == "active"
+                )
+                available = max(0.0, round(new_sku.current_qty - already_listed, 4))
+                if updated.qty > available:
+                    raise InsufficientStockError(
+                        f"Insufficient inventory for '{sku.sku_id}': requested {updated.qty:g}, "
+                        f"available {available:g} (current_qty={new_sku.current_qty:g}, already_listed={already_listed:g})"
+                    )
+
+            return updated, (new_sku if stock_delta != 0.0 else None), stock_delta
+
+        if self._memory is not None:
+            async with self._memory.lock_for("__quotes__"):
+                async with self._memory.lock_for(shop_id):
+                    resale_col = self._memory.collection(shop_id, "resale_quotes")
+                    existing_raw = resale_col.get(quote_id)
+                    if existing_raw is None:
+                        sup_raw = self._memory.supplier_quotes.get(quote_id)
+                        if sup_raw is not None and sup_raw.get("shop_id") == shop_id:
+                            existing_raw = sup_raw
+                    preview = (
+                        self._merge_quote_updates(existing_raw, updates)
+                        if existing_raw is not None
+                        else None
+                    )
+                    target_sku_id = (
+                        (preview.sku_id or preview.article_id) if preview is not None else ""
+                    )
+                    sku_raw = self._memory.collection(shop_id, "inventory").get(target_sku_id)
+                    other_quotes = [
+                        SupplierQuote.model_validate(doc)
+                        for doc in resale_col.values()
+                    ]
+                    updated, changed_sku, stock_delta = _compute_update(
+                        existing_raw, sku_raw, other_quotes
+                    )
+                    data = self._quote_storage_payload(updated)
+                    resale_col[quote_id] = copy.deepcopy(data)
+                    self._memory.supplier_quotes[quote_id] = copy.deepcopy(data)
+                    if changed_sku is not None:
+                        self._memory.collection(shop_id, "inventory")[
+                            changed_sku.sku_id
+                        ] = changed_sku.model_dump(mode="python")
+                    return updated, changed_sku, stock_delta
+
+        other_quotes = await self.list_shop_resale_quotes(shop_id)
+        db = self._get_db()
+        resale_ref = self._shop_ref(shop_id).collection("resale_quotes").document(quote_id)
+        supplier_ref = self._supplier_quotes_col().document(quote_id)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> tuple[SupplierQuote, SKU | None, float]:
+            resale_snap = await resale_ref.get(transaction=txn)
+            existing_raw = resale_snap.to_dict() if resale_snap.exists else None
+            if existing_raw is None:
+                sup_snap = await supplier_ref.get(transaction=txn)
+                sup_raw = sup_snap.to_dict() if sup_snap.exists else None
+                if sup_raw is not None and sup_raw.get("shop_id") == shop_id:
+                    existing_raw = sup_raw
+            if existing_raw is None:
+                raise DocumentNotFoundError(
+                    f"Resale quote '{quote_id}' not found in shop '{shop_id}'"
+                )
+            preview = self._merge_quote_updates(existing_raw, updates)
+            target_sku_id = preview.sku_id or preview.article_id
+            sku_ref = self._shop_ref(shop_id).collection("inventory").document(target_sku_id)
+            sku_snap = await sku_ref.get(transaction=txn)
+            sku_raw = sku_snap.to_dict() if sku_snap.exists else None
+
+            updated, changed_sku, stock_delta = _compute_update(
+                existing_raw, sku_raw, other_quotes
+            )
+            firestore_data = _to_firestore_geo_payload(self._quote_storage_payload(updated))
+            txn.set(resale_ref, firestore_data)
+            txn.set(supplier_ref, firestore_data)
+            if changed_sku is not None:
+                txn.set(sku_ref, changed_sku.model_dump(mode="python"))
+            return updated, changed_sku, stock_delta
+
+        return await _txn(transaction)
+
+    async def fulfill_resale_quote_order_atomic(
+        self,
+        seller_shop_id: str,
+        quote_id: str,
+        sku_id: str,
+        order_qty: float,
+    ) -> tuple[SupplierQuote, SKU]:
+        """Atomically deduct ordered qty from a seller's resale quote and inventory SKU."""
+        if order_qty <= 0:
+            raise ValueError("order_qty must be positive")
+        now = datetime.now(timezone.utc)
+
+        def _apply(
+            quote_raw: dict[str, Any] | None,
+            sku_raw: dict[str, Any] | None,
+        ) -> tuple[SupplierQuote, SKU]:
+            if quote_raw is None:
+                raise QuoteUnavailableError(
+                    f"Resale quote '{quote_id}' not found in shop '{seller_shop_id}'"
+                )
+            quote = SupplierQuote.model_validate(quote_raw)
+            if quote.status != "active":
+                raise QuoteUnavailableError(
+                    f"Resale quote '{quote_id}' is '{quote.status}' and cannot be ordered"
+                )
+            if quote.qty < order_qty:
+                raise QuoteUnavailableError(
+                    f"Resale quote '{quote_id}' has only {quote.qty:g} remaining (requested {order_qty:g})"
+                )
+
+            resolved_sku_id = sku_id or quote.sku_id or quote.article_id
+            if sku_raw is None:
+                raise InsufficientStockError(
+                    f"Seller SKU '{resolved_sku_id}' not found in shop '{seller_shop_id}'"
+                )
+            sku = SKU.model_validate(sku_raw)
+            if sku.current_qty < order_qty:
+                raise InsufficientStockError(
+                    f"Seller shop '{seller_shop_id}' has only {sku.current_qty:g} of '{sku.sku_id}' "
+                    f"(requested {order_qty:g})"
+                )
+
+            new_quote_qty = round(quote.qty - order_qty, 4)
+            if new_quote_qty <= 0:
+                new_quote_qty = 0.0
+                new_status = "sold"
+            else:
+                new_status = "active"
+
+            updated_quote = quote.model_copy(
+                update={"qty": new_quote_qty, "status": new_status, "updated_at": now}
+            )
+            new_stock_qty = max(0.0, round(sku.current_qty - order_qty, 4))
+            days_left = (
+                round(new_stock_qty / sku.avg_daily_burn, 2)
+                if sku.avg_daily_burn > 0
+                else sku.days_left
+            )
+            updated_sku = sku.model_copy(
+                update={
+                    "current_qty": new_stock_qty,
+                    "days_left": days_left,
+                    "updated_at": now,
+                }
+            )
+            return updated_quote, updated_sku
+
+        if self._memory is not None:
+            async with self._memory.lock_for("__quotes__"):
+                async with self._memory.lock_for(seller_shop_id):
+                    resale_col = self._memory.collection(seller_shop_id, "resale_quotes")
+                    quote_raw = resale_col.get(quote_id) or self._memory.supplier_quotes.get(quote_id)
+                    target_sku_id = (
+                        sku_id
+                        or (quote_raw.get("sku_id") if quote_raw else None)
+                        or (quote_raw.get("article_id") if quote_raw else "")
+                        or ""
+                    )
+                    sku_raw = self._memory.collection(seller_shop_id, "inventory").get(target_sku_id)
+                    updated_quote, updated_sku = _apply(quote_raw, sku_raw)
+                    q_data = self._quote_storage_payload(updated_quote)
+                    resale_col[quote_id] = copy.deepcopy(q_data)
+                    self._memory.supplier_quotes[quote_id] = copy.deepcopy(q_data)
+                    self._memory.collection(seller_shop_id, "inventory")[
+                        updated_sku.sku_id
+                    ] = updated_sku.model_dump(mode="python")
+                    return updated_quote, updated_sku
+
+        db = self._get_db()
+        resale_ref = self._shop_ref(seller_shop_id).collection("resale_quotes").document(quote_id)
+        supplier_ref = self._supplier_quotes_col().document(quote_id)
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> tuple[SupplierQuote, SKU]:
+            resale_snap = await resale_ref.get(transaction=txn)
+            quote_raw = resale_snap.to_dict() if resale_snap.exists else None
+            if quote_raw is None:
+                sup_snap = await supplier_ref.get(transaction=txn)
+                sup_raw = sup_snap.to_dict() if sup_snap.exists else None
+                if sup_raw is not None and sup_raw.get("shop_id") == seller_shop_id:
+                    quote_raw = sup_raw
+            target_sku_id = (
+                sku_id
+                or (quote_raw.get("sku_id") if quote_raw else None)
+                or (quote_raw.get("article_id") if quote_raw else "")
+                or ""
+            )
+            sku_ref = self._shop_ref(seller_shop_id).collection("inventory").document(target_sku_id)
+            sku_snap = await sku_ref.get(transaction=txn)
+            sku_raw = sku_snap.to_dict() if sku_snap.exists else None
+            updated_quote, updated_sku = _apply(quote_raw, sku_raw)
+            q_firestore = _to_firestore_geo_payload(self._quote_storage_payload(updated_quote))
+            txn.set(resale_ref, q_firestore)
+            txn.set(supplier_ref, q_firestore)
+            txn.set(sku_ref, updated_sku.model_dump(mode="python"))
+            return updated_quote, updated_sku
+
+        return await _txn(transaction)
 
     async def update_resale_quote_atomic(
         self,
@@ -910,78 +1230,8 @@ class FirestoreClient:
         return quotes
 
     async def upsert_supplier_quote(self, quote: SupplierQuote) -> SupplierQuote:
-        """Create or update a quote in top-level supplier_quotes (syncing resale_quotes if shop-owned)."""
-        if quote.shop_id and quote.source_type == "shop_resale":
-            return await self.create_resale_quote_atomic(quote.shop_id, quote)
-
-        data = self._quote_storage_payload(quote)
-        if self._memory is not None:
-            async with self._memory.lock_for("__quotes__"):
-                self._memory.supplier_quotes[quote.quote_id] = copy.deepcopy(data)
-            return quote
-
-        await self._supplier_quotes_col().document(quote.quote_id).set(
-            _to_firestore_geo_payload(data)
-        )
-        return quote
-
-    async def update_supplier_quote_atomic(
-        self,
-        quote_id: str,
-        updates: dict[str, Any],
-    ) -> SupplierQuote:
-        """Update a top-level supplier_quote and keep shops/{shop_id}/resale_quotes in sync."""
-        existing = await self.get_supplier_quote(quote_id)
-        if existing is None:
-            raise DocumentNotFoundError(f"Supplier quote '{quote_id}' not found")
-
-        if existing.shop_id and existing.source_type == "shop_resale":
-            return await self.update_resale_quote_atomic(existing.shop_id, quote_id, updates)
-
-        if self._memory is not None:
-            async with self._memory.lock_for("__quotes__"):
-                raw = self._memory.supplier_quotes.get(quote_id)
-                if raw is None:
-                    raise DocumentNotFoundError(f"Supplier quote '{quote_id}' not found")
-                updated = self._merge_quote_updates(raw, updates)
-                self._memory.supplier_quotes[quote_id] = copy.deepcopy(
-                    self._quote_storage_payload(updated)
-                )
-                return updated
-
-        db = self._get_db()
-        doc_ref = self._supplier_quotes_col().document(quote_id)
-        transaction = db.transaction()
-
-        @gcp_firestore.async_transactional
-        async def _txn(txn: Any) -> SupplierQuote:
-            snap = await doc_ref.get(transaction=txn)
-            if not snap.exists:
-                raise DocumentNotFoundError(f"Supplier quote '{quote_id}' not found")
-            updated = self._merge_quote_updates(snap.to_dict(), updates)
-            txn.set(doc_ref, _to_firestore_geo_payload(self._quote_storage_payload(updated)))
-            return updated
-
-        return await _txn(transaction)
-
-    async def delete_supplier_quote_atomic(self, quote_id: str) -> bool:
-        """Delete a quote from supplier_quotes and sync deletion to shops/{shop_id}/resale_quotes."""
-        existing = await self.get_supplier_quote(quote_id)
-        if existing is None:
-            return False
-        if existing.shop_id and existing.source_type == "shop_resale":
-            return await self.delete_resale_quote_atomic(existing.shop_id, quote_id)
-
-        if self._memory is not None:
-            async with self._memory.lock_for("__quotes__"):
-                return self._memory.supplier_quotes.pop(quote_id, None) is not None
-
-        doc_ref = self._supplier_quotes_col().document(quote_id)
-        snap = await doc_ref.get()
-        if not snap.exists:
-            return False
-        await doc_ref.delete()
-        return True
+        """Create or update a shop resale quote in both resale_quotes and supplier_quotes."""
+        return await self.create_resale_quote_atomic(quote.shop_id, quote)
 
     async def get_supplier_quote(self, quote_id: str) -> SupplierQuote | None:
         """Fetch a quote by quote_id from top-level supplier_quotes/{quote_id}."""
@@ -1077,14 +1327,13 @@ class FirestoreClient:
         radius_km: float | None = None,
         status: str | None = "active",
         article_id: str | None = None,
-        source_type: str | None = None,
         exclude_shop_id: str | None = None,
         min_price: float | None = None,
         max_price: float | None = None,
         sort_by: Literal["price", "distance", "updated_at"] = "price",
         limit: int = 50,
     ) -> list[SupplierQuote]:
-        """Query top-level supplier_quotes across shops and independent vendors."""
+        """Query top-level supplier_quotes across all shops' excess-stock offers."""
         norm_city = normalize_city(city)
         status_filter = None if status in (None, "", "all") else status
         article_filter = article_id.strip() if article_id and article_id.strip() else None
@@ -1123,8 +1372,6 @@ class FirestoreClient:
                 continue
             if article_filter and quote.article_id != article_filter:
                 continue
-            if source_type and quote.source_type != source_type:
-                continue
             if exclude_shop_id and quote.shop_id == exclude_shop_id:
                 continue
             if min_price is not None and quote.price < min_price:
@@ -1136,7 +1383,6 @@ class FirestoreClient:
                 if quote.latitude is None or quote.longitude is None:
                     continue
                 if prefixes and quote.geohash and not quote.geohash.startswith(prefixes):
-                    # Prefix mismatch check ensures parity between in-memory and Firestore
                     dist_check = haversine_km(latitude, longitude, quote.latitude, quote.longitude)
                     if dist_check > effective_radius:
                         continue
@@ -1169,10 +1415,8 @@ class FirestoreClient:
         return results[:limit]
 
     async def upsert_quote(self, shop_id: str, quote: SupplierQuote) -> SupplierQuote:
-        """Persist a quote (top-level supplier_quotes, plus resale_quotes if shop resale)."""
-        if quote.source_type == "shop_resale":
-            return await self.create_resale_quote_atomic(shop_id, quote)
-        return await self.upsert_supplier_quote(quote)
+        """Persist a shop resale quote atomically across resale_quotes and supplier_quotes."""
+        return await self.create_resale_quote_atomic(shop_id, quote)
 
     async def list_quotes_for_sku(
         self,
@@ -1181,7 +1425,7 @@ class FirestoreClient:
         *,
         city: str | None = None,
     ) -> list[SupplierQuote]:
-        """Fetch active supplier_quotes matching an article_id/sku_id (plus any shop-local legacy quotes)."""
+        """Fetch active peer-shop resale quotes matching an article_id/sku_id."""
         resolved_city = city
         if not resolved_city:
             shop_meta = await self.get_shop_metadata(shop_id)
@@ -1196,24 +1440,15 @@ class FirestoreClient:
             sort_by="price",
             limit=200,
         )
-        if not quotes and resolved_city:
-            # Fallback to independent vendor quotes if no city-specific quotes are present
-            quotes = await self.query_supplier_quotes(
-                article_id=sku_id,
-                status="active",
-                source_type="independent_vendor",
-                exclude_shop_id=shop_id,
-                sort_by="price",
-                limit=200,
-            )
 
         # Include any legacy shop-scoped supplier_quotes if present, deduplicated by quote_id
-        by_id = {q.quote_id: q for q in quotes}
+        by_id = {q.quote_id: q for q in quotes if q.qty > 0}
         if self._memory is not None:
             for doc in self._memory.collection(shop_id, "supplier_quotes").values():
                 if doc.get("sku_id") == sku_id or doc.get("article_id") == sku_id:
                     q_obj = SupplierQuote.model_validate(doc)
-                    by_id.setdefault(q_obj.quote_id, q_obj)
+                    if q_obj.status == "active" and q_obj.qty > 0:
+                        by_id.setdefault(q_obj.quote_id, q_obj)
         else:
             legacy_q = (
                 self._shop_ref(shop_id)
@@ -1222,7 +1457,8 @@ class FirestoreClient:
             )
             async for snap in legacy_q.stream():
                 q_obj = SupplierQuote.model_validate(snap.to_dict())
-                by_id.setdefault(q_obj.quote_id, q_obj)
+                if q_obj.status == "active" and q_obj.qty > 0:
+                    by_id.setdefault(q_obj.quote_id, q_obj)
 
         result = list(by_id.values())
         result.sort(key=lambda q: (q.price, q.delivery_eta_days, -q.credit_days, q.quote_id))
@@ -1378,6 +1614,122 @@ class FirestoreClient:
         new_data = await _txn(transaction)
         return OrderDraft.model_validate(new_data)
 
+    async def save_sales_order(self, seller_shop_id: str, order: ConfirmedOrder) -> ConfirmedOrder:
+        """Persist an incoming resale order under seller shop's shops/{seller_shop_id}/sales_orders/{order_id}."""
+        data = order.model_dump(mode="python")
+        if self._memory is not None:
+            async with self._memory.lock_for(seller_shop_id):
+                self._memory.collection(seller_shop_id, "sales_orders")[order.order_id] = data
+            return order
+
+        await (
+            self._shop_ref(seller_shop_id)
+            .collection("sales_orders")
+            .document(order.order_id)
+            .set(data)
+        )
+        return order
+
+    async def list_sales_orders(self, seller_shop_id: str) -> list[ConfirmedOrder]:
+        """List incoming resale orders placed by other shopkeepers against this shop's excess stock."""
+        if self._memory is not None:
+            docs = self._memory.collection(seller_shop_id, "sales_orders").values()
+            orders = [ConfirmedOrder.model_validate(doc) for doc in docs]
+        else:
+            snaps = self._shop_ref(seller_shop_id).collection("sales_orders").stream()
+            orders = [ConfirmedOrder.model_validate(snap.to_dict()) async for snap in snaps]
+        orders.sort(key=lambda o: _ensure_utc(o.created_at), reverse=True)
+        return orders
+
+    async def mark_confirmed_order_received_atomic(
+        self,
+        shop_id: str,
+        order_id: str,
+    ) -> tuple[ConfirmedOrder, bool, list[SKU]]:
+        """Atomically mark a buyer's confirmed order received and add items to buyer inventory."""
+        now = datetime.now(timezone.utc)
+
+        def _apply_receive(
+            order_raw: dict[str, Any] | None,
+            inv_map: dict[str, dict[str, Any]],
+        ) -> tuple[ConfirmedOrder, bool, list[SKU]]:
+            if order_raw is None:
+                raise DocumentNotFoundError(
+                    f"Order '{order_id}' not found in shop '{shop_id}'"
+                )
+            order = ConfirmedOrder.model_validate(order_raw)
+            if order.received:
+                return order, True, []
+
+            updated_order = order.model_copy(update={"received": True, "received_at": now})
+            updated_skus: list[SKU] = []
+            for item in order.items:
+                sku_raw = inv_map.get(item.sku_id)
+                if sku_raw is None:
+                    continue
+                sku = SKU.model_validate(sku_raw)
+                new_qty = round(sku.current_qty + item.qty, 4)
+                days_left = (
+                    round(new_qty / sku.avg_daily_burn, 2)
+                    if sku.avg_daily_burn > 0
+                    else sku.days_left
+                )
+                updated_sku = sku.model_copy(
+                    update={
+                        "current_qty": new_qty,
+                        "days_left": days_left,
+                        "last_cost_price": item.unit_price_inr,
+                        "last_supplier_id": order.supplier_id,
+                        "last_supplier_name": order.supplier_name,
+                        "updated_at": now,
+                    }
+                )
+                updated_skus.append(updated_sku)
+            return updated_order, False, updated_skus
+
+        if self._memory is not None:
+            async with self._memory.lock_for(shop_id):
+                orders_col = self._memory.collection(shop_id, "orders")
+                inv_col = self._memory.collection(shop_id, "inventory")
+                updated_order, already_received, updated_skus = _apply_receive(
+                    orders_col.get(order_id), inv_col
+                )
+                if not already_received:
+                    orders_col[order_id] = updated_order.model_dump(mode="python")
+                    for u_sku in updated_skus:
+                        inv_col[u_sku.sku_id] = u_sku.model_dump(mode="python")
+                return updated_order, already_received, updated_skus
+
+        db = self._get_db()
+        order_ref = self._shop_ref(shop_id).collection("orders").document(order_id)
+        inv_col_ref = self._shop_ref(shop_id).collection("inventory")
+        transaction = db.transaction()
+
+        @gcp_firestore.async_transactional
+        async def _txn(txn: Any) -> tuple[ConfirmedOrder, bool, list[SKU]]:
+            order_snap = await order_ref.get(transaction=txn)
+            order_raw = order_snap.to_dict() if order_snap.exists else None
+            if order_raw is None:
+                raise DocumentNotFoundError(
+                    f"Order '{order_id}' not found in shop '{shop_id}'"
+                )
+            order = ConfirmedOrder.model_validate(order_raw)
+            if order.received:
+                return order, True, []
+            inv_map: dict[str, dict[str, Any]] = {}
+            for item in order.items:
+                if item.sku_id not in inv_map:
+                    sku_snap = await inv_col_ref.document(item.sku_id).get(transaction=txn)
+                    if sku_snap.exists:
+                        inv_map[item.sku_id] = sku_snap.to_dict()
+            updated_order, already_received, updated_skus = _apply_receive(order_raw, inv_map)
+            txn.set(order_ref, updated_order.model_dump(mode="python"))
+            for u_sku in updated_skus:
+                txn.set(inv_col_ref.document(u_sku.sku_id), u_sku.model_dump(mode="python"))
+            return updated_order, already_received, updated_skus
+
+        return await _txn(transaction)
+
     async def save_confirmed_order(self, shop_id: str, order: ConfirmedOrder) -> ConfirmedOrder:
         """Persist a confirmed supplier purchase order."""
         data = order.model_dump(mode="python")
@@ -1425,21 +1777,19 @@ class FirestoreClient:
         await doc_ref.delete()
         return True
 
-    # --- Shopkeeper / Independent Vendor Auth, Profiles & Shop Tenant Metadata ---
+    # --- Shopkeeper Auth, Profiles & Shop Tenant Metadata ---
 
     async def create_auth_account_atomic(
         self,
         account: AuthAccountRecord,
         profile: ShopProfile,
         shop_meta: ShopMetadata | None = None,
-        vendor: Vendor | None = None,
     ) -> tuple[AuthAccountRecord, ShopProfile, ShopMetadata | None]:
-        """Atomically create auth account, users/{uid}, optional shops/{shop_id}, and vendors/{vendor_id}."""
+        """Atomically create auth account, users/{uid}, and shops/{shop_id}."""
         email_key = account.email.strip().lower()
         account_data = account.model_dump(mode="python")
         profile_data = profile.model_dump(mode="python")
         shop_data = shop_meta.model_dump(mode="python") if shop_meta is not None else None
-        vendor_data = vendor.model_dump(mode="python") if vendor is not None else None
 
         if self._memory is not None:
             async with self._memory.lock_for("__auth__"):
@@ -1449,8 +1799,6 @@ class FirestoreClient:
                 self._memory.users[account.uid] = profile_data
                 if shop_meta is not None and shop_data is not None:
                     self._memory.shop_metadata[shop_meta.shop_id] = shop_data
-                if vendor is not None and vendor_data is not None:
-                    self._memory.vendors[vendor.vendor_id] = vendor_data
                 return account, profile, shop_meta
 
         db = self._get_db()
@@ -1459,11 +1807,6 @@ class FirestoreClient:
         shop_ref = (
             db.collection("shops").document(shop_meta.shop_id)
             if shop_meta is not None
-            else None
-        )
-        vendor_ref = (
-            self._vendors_col().document(vendor.vendor_id)
-            if vendor is not None
             else None
         )
         transaction = db.transaction()
@@ -1477,8 +1820,6 @@ class FirestoreClient:
             txn.set(user_ref, _to_firestore_geo_payload(profile_data))
             if shop_ref is not None and shop_data is not None:
                 txn.set(shop_ref, _to_firestore_geo_payload(shop_data), merge=True)
-            if vendor_ref is not None and vendor_data is not None:
-                txn.set(vendor_ref, _to_firestore_geo_payload(vendor_data), merge=True)
 
         await _txn(transaction)
         return account, profile, shop_meta

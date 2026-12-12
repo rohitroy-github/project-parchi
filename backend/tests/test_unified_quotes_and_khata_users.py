@@ -1,4 +1,4 @@
-"""Tests for khata user_id migration, shopkeeper/independent vendors, and synced supplier_quotes."""
+"""Tests for shopkeeper-only excess-stock resale, inter-shop ordering, and khata user_id."""
 
 from __future__ import annotations
 
@@ -12,8 +12,9 @@ from fastapi.testclient import TestClient
 from app.api.pubsub_routes import set_sheets_client
 from app.config import Settings
 from app.main import create_app
-from app.schemas.domain import KhataUser, SupplierQuote
+from app.schemas.domain import KhataUser, SKU, SupplierQuote
 from app.services.bigquery_client import BigQueryClient
+from app.services.comms_adapter import CommsAdapter
 from app.services.firestore_client import FirestoreClient, gcp_firestore
 from app.services.geo import (
     encode_geohash,
@@ -22,11 +23,10 @@ from app.services.geo import (
     haversine_km,
     normalize_city,
 )
+from app.services.gmail_client import GmailClient
 from app.services.pubsub_client import PubSubClient
 from app.services.sheets_client import SheetsClient
 from app.services.storage_client import StorageClient
-from app.services.comms_adapter import CommsAdapter
-from app.services.gmail_client import GmailClient
 from app.tools import ToolServices, configure_services, reset_services
 from app.tools.procurement_tools import stage_best_price_order
 from scripts.seed_demo_data import seed_shop_demo_data
@@ -83,23 +83,42 @@ def test_geo_helpers_encode_neighbors_and_distance() -> None:
     assert 1.5 <= dist <= 3.0
 
 
-def test_khata_user_id_entries_for_shopkeepers_and_independent_vendors(
+def test_independent_vendor_routes_and_quote_mutations_removed(
+    api_env: tuple[TestClient, ToolServices],
+) -> None:
+    """Verify independent vendor routes and non-shop supplier-quote write routes are removed."""
+    client, _ = api_env
+
+    assert client.post("/api/v1/auth/signup-vendor", json={}).status_code == 404
+    assert client.post("/api/v1/vendors", json={}).status_code == 404
+    assert client.get("/api/v1/vendors").status_code == 404
+    assert client.get("/api/v1/vendors/vnd_1").status_code == 404
+    assert client.put("/api/v1/vendors/vnd_1", json={}).status_code == 404
+
+    # Top-level supplier-quotes is read-only discovery; write methods are disallowed
+    assert client.post("/api/v1/supplier-quotes", json={}).status_code == 405
+    assert client.put("/api/v1/supplier-quotes/q_1", json={}).status_code == 405
+    assert client.delete("/api/v1/supplier-quotes/q_1").status_code == 405
+
+
+def test_khata_user_id_entries_for_suppliers_and_shopkeepers(
     api_env: tuple[TestClient, ToolServices],
     demo_shop_id: str,
 ) -> None:
-    """Verify shops/{shop_id}/khata/{user_id}/entries stores shopkeepers, vendors, and customers."""
+    """Verify shops/{shop_id}/khata tracks debt owed to suppliers and peer shopkeepers (never customers)."""
     client, services = api_env
     fs = services.firestore
     assert fs._memory is not None
 
-    # Legacy customer_id/customer_name coercion still resolves into user_id/user_name
-    legacy = KhataUser.model_validate(
-        {"customer_id": "legacy_01", "customer_name": "Legacy Buyer", "balance_due_inr": 100.0}
+    # supplier_id/supplier_name coercion resolves into user_id/user_name, default party_type='supplier'
+    alias_user = KhataUser.model_validate(
+        {"supplier_id": "mandi_01", "supplier_name": "Mandi Wholesale", "balance_due_inr": 100.0}
     )
-    assert legacy.user_id == "legacy_01"
-    assert legacy.user_name == "Legacy Buyer"
+    assert alias_user.user_id == "mandi_01"
+    assert alias_user.user_name == "Mandi Wholesale"
+    assert alias_user.party_type == "supplier"
 
-    # Sign up another shopkeeper (user = shopkeeper = vendor)
+    # Sign up another shopkeeper
     other_shop = client.post(
         "/api/v1/auth/signup",
         json={
@@ -116,189 +135,97 @@ def test_khata_user_id_entries_for_shopkeepers_and_independent_vendors(
     assert other_shop.status_code == 201
     other_uid = other_shop.json()["user"]["uid"]
     other_shop_id = other_shop.json()["shop_id"]
+    assert other_shop.json()["role"] == "shopkeeper"
+    assert "vendor_id" not in other_shop.json()
 
-    # Register an independent vendor (no shop opened)
-    ind_vendor = client.post(
-        "/api/v1/auth/signup-vendor",
+    # Create payable khata accounts under shop_demo_01 (one peer shopkeeper, one external supplier)
+    resp = client.post(
+        f"/api/v1/shops/{demo_shop_id}/khata",
         json={
-            "vendor_name": "Bengal Agro Wholesale",
-            "owner_name": "Suman Das",
-            "phone": "9832223344",
-            "email": "suman.vendor@example.com",
-            "password": "password123",
-            "city": "Kolkata",
-            "latitude": 22.5650,
-            "longitude": 88.3580,
-        },
-    )
-    assert ind_vendor.status_code == 201
-    ind_uid = ind_vendor.json()["user"]["uid"]
-
-    # Create khata accounts under shop_demo_01 keyed by user_id
-    for payload in (
-        {
             "user_id": other_uid,
             "user_name": "Bikram Sen (Sen Enterprise)",
             "party_type": "shopkeeper",
             "shop_id": other_shop_id,
-            "vendor_id": other_uid,
             "balance_due_inr": 500.0,
         },
-        {
-            "user_id": ind_uid,
-            "user_name": "Bengal Agro Wholesale",
-            "party_type": "vendor",
-            "vendor_id": ind_uid,
-            "balance_due_inr": 0.0,
-        },
-    ):
-        resp = client.post(f"/api/v1/shops/{demo_shop_id}/khata", json=payload)
-        assert resp.status_code == 201
+    )
+    assert resp.status_code == 201
 
-    # Record credit + payment entries under shops/{shop_id}/khata/{user_id}/entries
+    sup_resp = client.post(
+        f"/api/v1/shops/{demo_shop_id}/khata",
+        json={
+            "supplier_id": "burrabazar_dal_house",
+            "supplier_name": "Burrabazar Dal House",
+            "party_type": "supplier",
+            "phone": "9830001122",
+            "balance_due_inr": 1000.0,
+        },
+    )
+    assert sup_resp.status_code == 201
+
+    # Retail 'customer' and removed 'vendor' party_types are rejected with 422
+    for invalid_party in ("customer", "vendor"):
+        bad_party = client.post(
+            f"/api/v1/shops/{demo_shop_id}/khata",
+            json={"user_name": "Invalid Party", "party_type": invalid_party},
+        )
+        assert bad_party.status_code == 422
+
+    # Record credit (debt incurred) & payment (repayment) entries
     credit_resp = client.post(
         f"/api/v1/shops/{demo_shop_id}/khata/{other_uid}/entries",
-        json={"amount_inr": 250.0, "entry_type": "credit", "note": "Inter-shop sugar credit"},
+        json={"amount_inr": 250.0, "entry_type": "credit", "note": "Inter-shop sugar debt"},
     )
     assert credit_resp.status_code == 201
     assert credit_resp.json()["user"]["user_id"] == other_uid
     assert credit_resp.json()["user"]["balance_due_inr"] == 750.0
     assert credit_resp.json()["entry"]["user_id"] == other_uid
 
-    pay_resp = client.post(
-        f"/api/v1/shops/{demo_shop_id}/khata/{ind_uid}/entries",
-        json={"amount_inr": 1000.0, "entry_type": "credit", "note": "Wholesale credit"},
+    repay_resp = client.post(
+        f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house/entries",
+        json={"amount_inr": 400.0, "entry_type": "payment", "note": "UPI repayment to supplier"},
     )
-    assert pay_resp.status_code == 201
-    assert pay_resp.json()["user"]["balance_due_inr"] == 1000.0
+    assert repay_resp.status_code == 201
+    assert repay_resp.json()["user"]["balance_due_inr"] == 600.0
 
-    # Verify entries are stored under khata/{user_id}/entries
+    # GET single khata account, list with party_type filter & total_payable_inr, and DELETE
+    single = client.get(f"/api/v1/shops/{demo_shop_id}/khata/{other_uid}")
+    assert single.status_code == 200
+    assert single.json()["balance_due_inr"] == 750.0
+
+    suppliers_only = client.get(f"/api/v1/shops/{demo_shop_id}/khata", params={"party_type": "supplier"})
+    assert suppliers_only.status_code == 200
+    assert all(u["party_type"] == "supplier" for u in suppliers_only.json()["users"])
+
+    all_payables = client.get(f"/api/v1/shops/{demo_shop_id}/khata")
+    assert all_payables.status_code == 200
+    expected_total = round(sum(u["balance_due_inr"] for u in all_payables.json()["users"]), 2)
+    assert all_payables.json()["total_payable_inr"] == expected_total
+
     entries_resp = client.get(f"/api/v1/shops/{demo_shop_id}/khata/{other_uid}/entries")
     assert entries_resp.status_code == 200
     assert entries_resp.json()["user_id"] == other_uid
     assert entries_resp.json()["total_count"] == 1
     assert len(fs._memory.entries_collection(demo_shop_id, other_uid)) == 1
 
-    # Verify Pub/Sub event emitted user_id
+    assert client.delete(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house").status_code == 204
+    assert client.get(f"/api/v1/shops/{demo_shop_id}/khata/burrabazar_dal_house").status_code == 404
+
     khata_events = [e for e in services.pubsub.published_events if e.event_type == "khata.updated"]
     assert len(khata_events) == 2
     assert khata_events[0].payload["user_id"] == other_uid
     assert khata_events[0].payload["party_type"] == "shopkeeper"
 
 
-def test_shopkeeper_is_vendor_and_independent_vendor_without_shop(
+def test_excess_stock_validation_and_shared_quote_sync(
     api_env: tuple[TestClient, ToolServices],
 ) -> None:
-    """Verify shopkeepers become vendors automatically and independent vendors exist without shops."""
-    client, services = api_env
-
-    # 1. Shopkeeper signup creates user + shop + vendor
-    sk_resp = client.post(
-        "/api/v1/auth/signup",
-        json={
-            "shopkeeper_name": "Ananya Roy",
-            "shop_name": "Roy Provision Store",
-            "phone": "9830099887",
-            "email": "ananya@example.com",
-            "password": "password123",
-            "city": "Howrah",
-            "latitude": 22.5958,
-            "longitude": 88.2636,
-            "seed_starter_inventory": False,
-        },
-    )
-    assert sk_resp.status_code == 201
-    sk_body = sk_resp.json()
-    sk_uid = sk_body["user"]["uid"]
-    assert sk_body["role"] == "shopkeeper"
-    assert sk_body["vendor_id"] == sk_uid
-    assert sk_body["profile"]["is_vendor"] is True
-    assert sk_body["profile"]["has_shop"] is True
-    assert sk_body["profile"]["normalized_city"] == "howrah"
-    assert sk_body["profile"]["geohash"]
-
-    sk_vendor = client.get(f"/api/v1/vendors/{sk_uid}")
-    assert sk_vendor.status_code == 200
-    assert sk_vendor.json()["vendor"]["vendor_type"] == "shopkeeper"
-    assert sk_vendor.json()["vendor"]["shop_id"] == sk_body["shop_id"]
-
-    # 2. Independent vendor signup creates user + vendor with NO shop
-    iv_resp = client.post(
-        "/api/v1/auth/signup-vendor",
-        json={
-            "vendor_name": "Eastern Spice Mills",
-            "owner_name": "Pradip Ghosh",
-            "phone": "9830011999",
-            "email": "pradip@example.com",
-            "password": "password123",
-            "city": "Howrah",
-            "latitude": 22.5900,
-            "longitude": 88.2700,
-        },
-    )
-    assert iv_resp.status_code == 201
-    iv_body = iv_resp.json()
-    iv_uid = iv_body["user"]["uid"]
-    assert iv_body["role"] == "vendor"
-    assert iv_body["shop_id"] is None
-    assert iv_body["vendor_id"] == iv_uid
-    assert iv_body["profile"]["has_shop"] is False
-    assert iv_body["profile"]["is_vendor"] is True
-    assert iv_body["profile"]["shop_id"] is None
-
-    # Login and /auth/me work for independent vendor
-    login_resp = client.post(
-        "/api/v1/auth/login",
-        json={"email": "pradip@example.com", "password": "password123"},
-    )
-    assert login_resp.status_code == 200
-    assert login_resp.json()["shop_id"] is None
-    assert login_resp.json()["vendor_id"] == iv_uid
-    assert login_resp.json()["role"] == "vendor"
-
-    me_resp = client.get(
-        "/api/v1/auth/me",
-        headers={"Authorization": f"Bearer {login_resp.json()['access_token']}"},
-    )
-    assert me_resp.status_code == 200
-    assert me_resp.json()["shop_id"] is None
-    assert me_resp.json()["vendor_id"] == iv_uid
-
-    # Independent vendor can also be created directly via /api/v1/vendors without auth
-    standalone_resp = client.post(
-        "/api/v1/vendors",
-        json={
-            "vendor_id": "standalone_mandi_01",
-            "vendor_name": "Howrah Mandi Direct",
-            "owner_name": "Kalyan Saha",
-            "phone": "9830055443",
-            "city": "Howrah",
-            "latitude": 22.5850,
-            "longitude": 88.2750,
-        },
-    )
-    assert standalone_resp.status_code == 201
-    assert standalone_resp.json()["vendor"]["shop_id"] is None
-    assert standalone_resp.json()["vendor"]["vendor_type"] == "independent"
-
-    # Filter vendors by city and vendor_type
-    howrah_ind = client.get("/api/v1/vendors?city=howrah&vendor_type=independent")
-    assert howrah_ind.status_code == 200
-    ids = {v["vendor_id"] for v in howrah_ind.json()["vendors"]}
-    assert {iv_uid, "standalone_mandi_01"}.issubset(ids)
-    assert sk_uid not in ids
-
-
-def test_identical_shared_quote_id_sync_create_update_delete(
-    api_env: tuple[TestClient, ToolServices],
-) -> None:
-    """Creating, updating, and deleting a shop resale quote keeps resale_quotes and supplier_quotes identical."""
+    """Shopkeepers can only sell excess stock present in their inventory and stay synced."""
     client, services = api_env
     fs = services.firestore
     assert fs._memory is not None
 
-    # Create two shops in Kolkata
-    shop_a_signup = client.post(
+    signup_resp = client.post(
         "/api/v1/auth/signup",
         json={
             "shopkeeper_name": "Asha Devi",
@@ -309,24 +236,71 @@ def test_identical_shared_quote_id_sync_create_update_delete(
             "city": "  Kolkata ",
             "latitude": 22.5726,
             "longitude": 88.3639,
+            "seed_starter_inventory": False,
         },
     )
-    assert shop_a_signup.status_code == 201
-    shop_a = shop_a_signup.json()["shop_id"]
-    owner_a = shop_a_signup.json()["user"]["uid"]
+    assert signup_resp.status_code == 201
+    shop_a = signup_resp.json()["shop_id"]
+    owner_a = signup_resp.json()["user"]["uid"]
 
-    # Create quote from inventory article atta_5kg
+    # Add 40 packets of atta_5kg to inventory (user's exact scenario)
+    inv_create = client.post(
+        f"/api/v1/shops/{shop_a}/inventory",
+        json={
+            "sku_id": "atta_5kg",
+            "name": "Aashirvaad Atta 5 kg",
+            "aliases": ["atta", "aata"],
+            "unit": "packet",
+            "pack_size": 5.0,
+            "current_qty": 40.0,
+            "reorder_threshold": 8.0,
+            "avg_daily_burn": 2.0,
+            "last_cost_price": 235.0,
+        },
+    )
+    assert inv_create.status_code == 201
+
+    # 1. Listing an item NOT in shop inventory fails with 404
+    missing_item = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "nonexistent_sku", "qty": 5, "price": 100.0},
+    )
+    assert missing_item.status_code == 404
+
+    # 2. Listing with incompatible unit fails with 400
+    bad_unit = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "atta_5kg", "qty": 10, "unit": "L", "price": 218.0},
+    )
+    assert bad_unit.status_code == 400
+
+    # 3. Listing more than available inventory (50 > 40) fails with 409
+    too_much = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "atta_5kg", "qty": 50, "price": 218.0},
+    )
+    assert too_much.status_code == 409
+
+    # 4. List 10 packs of atta (omitting unit defaults to inventory SKU unit 'packet')
     create_resp = client.post(
         f"/api/v1/shops/{shop_a}/resale-quotes",
         json={
-            "article_id": "atta_5kg",
-            "qty": 20,
-            "unit": "packet",
+            "sku_id": "atta_5kg",
+            "qty": 10,
             "price": 218.0,
             "note": "Surplus festive stock",
         },
     )
     assert create_resp.status_code == 201
+
+    # Also test creating a resale quote using Hinglish item name ('atta') without sku_id
+    by_alias = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"item": "atta", "qty": 5, "price": 219.0},
+    )
+    assert by_alias.status_code == 201
+    assert by_alias.json()["sku_id"] == "atta_5kg"
+    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{by_alias.json()['quote_id']}").status_code == 204
     created = create_resp.json()
     quote_id = created["quote_id"]
     assert created["id"] == quote_id
@@ -334,6 +308,8 @@ def test_identical_shared_quote_id_sync_create_update_delete(
     assert created["owner_id"] == owner_a
     assert created["article_id"] == "atta_5kg"
     assert created["sku_id"] == "atta_5kg"
+    assert created["unit"] == "packet"
+    assert created["source_type"] == "shop_resale"
     assert created["price"] == 218.0
     assert created["unit_price_inr"] == 218.0
     assert created["supplier_price"] == 235.0
@@ -341,57 +317,52 @@ def test_identical_shared_quote_id_sync_create_update_delete(
     assert created["geopoint"] == {"latitude": 22.5726, "longitude": 88.3639}
     assert created["geohash"] == encode_geohash(22.5726, 88.3639, precision=9)
 
-    # Assert exact identical document exists in BOTH collections
-    resale_raw = fs._memory.collection(shop_a, "resale_quotes").get(quote_id)
-    supplier_raw = fs._memory.supplier_quotes.get(quote_id)
-    assert resale_raw is not None
-    assert supplier_raw is not None
-    assert resale_raw == supplier_raw
+    # Attempting to list 35 more while 10 are already active (10 + 35 > 40) fails with 409
+    over_alloc = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "atta_5kg", "qty": 35, "price": 220.0},
+    )
+    assert over_alloc.status_code == 409
 
-    # Update via shop resale endpoint -> identical update in both
+    # Exact identical document exists in BOTH collections
+    assert fs._memory.collection(shop_a, "resale_quotes")[quote_id] == fs._memory.supplier_quotes[quote_id]
+
+    # Update qty 10 -> 15 and mark sold manually -> deducts 15 from inventory (40 -> 25)
     update_resp = client.put(
         f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}",
         json={"price": 212.0, "qty": 15, "status": "sold"},
     )
     assert update_resp.status_code == 200
     assert update_resp.json()["price"] == 212.0
-    assert update_resp.json()["unit_price_inr"] == 212.0
     assert update_resp.json()["status"] == "sold"
-
-    resale_after_upd = fs._memory.collection(shop_a, "resale_quotes").get(quote_id)
-    supplier_after_upd = fs._memory.supplier_quotes.get(quote_id)
-    assert resale_after_upd == supplier_after_upd
-    assert supplier_after_upd is not None
-    assert supplier_after_upd["price"] == 212.0
-    assert supplier_after_upd["status"] == "sold"
-
-    # Update via top-level /api/v1/supplier-quotes/{quote_id} -> syncs back to resale_quotes
-    top_upd = client.put(
-        f"/api/v1/supplier-quotes/{quote_id}",
-        json={"status": "active", "price": 215.0},
-    )
-    assert top_upd.status_code == 200
     assert fs._memory.collection(shop_a, "resale_quotes")[quote_id] == fs._memory.supplier_quotes[quote_id]
-    assert fs._memory.collection(shop_a, "resale_quotes")[quote_id]["price"] == 215.0
 
-    # Delete via shop resale endpoint -> deleted in both
+    inv_after_sold = client.get(f"/api/v1/shops/{shop_a}/inventory").json()["items"][0]
+    assert inv_after_sold["current_qty"] == 25.0
+
+    # Toggling sold -> active restores those 15 packets back (25 -> 40)
+    reopen_resp = client.put(
+        f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}",
+        json={"status": "active"},
+    )
+    assert reopen_resp.status_code == 200
+    assert client.get(f"/api/v1/shops/{shop_a}/inventory").json()["items"][0]["current_qty"] == 40.0
+
+    # Delete removes from both collections
     del_resp = client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}")
     assert del_resp.status_code == 204
     assert quote_id not in fs._memory.collection(shop_a, "resale_quotes")
     assert quote_id not in fs._memory.supplier_quotes
-
-    # Second delete returns 404
-    del_again = client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}")
-    assert del_again.status_code == 404
+    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{quote_id}").status_code == 404
 
 
-def test_cross_shop_city_and_nearest_supplier_queries_and_procurement(
+def test_shop_to_shop_order_stage_confirm_deduction_and_receive(
     api_env: tuple[TestClient, ToolServices],
 ) -> None:
-    """Query unified supplier_quotes by normalized city, radius/geohash, and procurement."""
-    client, services = api_env
+    """End-to-end shopkeeper-to-shopkeeper excess stock selling, ordering, deduction, and receipt."""
+    client, _ = api_env
 
-    # Shop A in Kolkata (near Park Street: 22.5530, 88.3520)
+    # Shop A in Kolkata (Park Street) with 40 packets of atta + 50 L mustard oil
     shop_a = client.post(
         "/api/v1/auth/signup",
         json={
@@ -403,10 +374,40 @@ def test_cross_shop_city_and_nearest_supplier_queries_and_procurement(
             "city": "Kolkata",
             "latitude": 22.5530,
             "longitude": 88.3520,
+            "seed_starter_inventory": False,
         },
     ).json()["shop_id"]
 
-    # Shop B in Kolkata (near Esplanade: 22.5675, 88.3500 — ~1.6 km from Shop A)
+    client.post(
+        f"/api/v1/shops/{shop_a}/inventory",
+        json={
+            "sku_id": "atta_5kg",
+            "name": "Aashirvaad Atta 5 kg",
+            "aliases": ["atta"],
+            "unit": "packet",
+            "pack_size": 5.0,
+            "current_qty": 40.0,
+            "reorder_threshold": 8.0,
+            "avg_daily_burn": 2.0,
+            "last_cost_price": 235.0,
+        },
+    )
+    client.post(
+        f"/api/v1/shops/{shop_a}/inventory",
+        json={
+            "sku_id": "mustard_oil_1l",
+            "name": "Fortune Mustard Oil 1L",
+            "aliases": ["tel", "sarson tel"],
+            "unit": "L",
+            "pack_size": 1.0,
+            "current_qty": 50.0,
+            "reorder_threshold": 10.0,
+            "avg_daily_burn": 2.5,
+            "last_cost_price": 148.0,
+        },
+    )
+
+    # Shop B in Kolkata (Esplanade — ~1.6 km from Shop A)
     shop_b = client.post(
         "/api/v1/auth/signup",
         json={
@@ -421,7 +422,7 @@ def test_cross_shop_city_and_nearest_supplier_queries_and_procurement(
         },
     ).json()["shop_id"]
 
-    # Shop C in distant Kolkata suburbs / Siliguri (~450 km away) and Patna
+    # Shop C in Patna (outside Kolkata)
     shop_patna = client.post(
         "/api/v1/auth/signup",
         json={
@@ -436,81 +437,141 @@ def test_cross_shop_city_and_nearest_supplier_queries_and_procurement(
             "seed_starter_inventory": False,
         },
     ).json()["shop_id"]
-
-    # Shop A posts a very cheap active resale quote for mustard_oil_1l (135 INR vs Sharma Wholesale 141 INR)
-    q_a = client.post(
-        f"/api/v1/shops/{shop_a}/resale-quotes",
-        json={"article_id": "mustard_oil_1l", "qty": 20, "unit": "L", "price": 135.0},
-    )
-    assert q_a.status_code == 201
-
-    # Independent vendor without shop_id/owner_id posts an even closer quote in Kolkata (138 INR, ~0.5 km from Esplanade)
-    q_ind = client.post(
-        "/api/v1/supplier-quotes",
+    client.post(
+        f"/api/v1/shops/{shop_patna}/inventory",
         json={
-            "vendor_id": "esplanade_oil_depot",
-            "supplier_name": "Esplanade Oil Depot",
-            "article_id": "mustard_oil_1l",
-            "item": "Fortune Mustard Oil 1L",
-            "qty": 100,
+            "sku_id": "mustard_oil_1l",
+            "name": "Fortune Mustard Oil 1L",
             "unit": "L",
-            "price": 138.0,
-            "city": "  KOLKATA ",
-            "latitude": 22.5690,
-            "longitude": 88.3530,
-            "contact_target": "9830999888",
+            "current_qty": 50.0,
+            "last_cost_price": 148.0,
         },
     )
-    assert q_ind.status_code == 201
-    assert q_ind.json()["shop_id"] is None
-    assert q_ind.json()["owner_id"] is None
-    assert q_ind.json()["normalized_city"] == "kolkata"
 
-    # Patna shop posts a cheaper quote that MUST NOT show up in Kolkata city or 10 km Kolkata radius queries
+    # Shop directory listing by city
+    kolkata_shops = client.get("/api/v1/shops", params={"city": "kolkata"})
+    assert kolkata_shops.status_code == 200
+    kolkata_ids = {s["shop_id"] for s in kolkata_shops.json()["shops"]}
+    assert {shop_a, shop_b}.issubset(kolkata_ids)
+    assert shop_patna not in kolkata_ids
+
+    # Shop A offers 10 packets of atta (at 215 INR) and 20 L mustard oil (at 135 INR)
+    q_atta = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "atta_5kg", "qty": 10, "price": 215.0},
+    )
+    assert q_atta.status_code == 201
+    q_atta_id = q_atta.json()["quote_id"]
+
+    q_oil = client.post(
+        f"/api/v1/shops/{shop_a}/resale-quotes",
+        json={"sku_id": "mustard_oil_1l", "qty": 20, "price": 135.0},
+    )
+    assert q_oil.status_code == 201
+
+    # Patna shop posts a cheaper quote that MUST NOT show up in Kolkata city/nearest queries
     q_patna = client.post(
         f"/api/v1/shops/{shop_patna}/resale-quotes",
-        json={"article_id": "mustard_oil_1l", "qty": 30, "unit": "L", "price": 120.0},
+        json={"sku_id": "mustard_oil_1l", "qty": 30, "price": 120.0},
     )
     assert q_patna.status_code == 201
 
-    # 1. Cross-shop city query without shop_id or owner_id
+    # 1. Cross-shop city query
     city_resp = client.get(
         "/api/v1/supplier-quotes",
         params={"city": "  kolkata ", "article_id": "mustard_oil_1l", "status": "active"},
     )
     assert city_resp.status_code == 200
-    city_quotes = city_resp.json()["quotes"]
-    prices = [q["price"] for q in city_quotes]
-    assert prices == sorted(prices)
-    assert prices[0] == 135.0  # Shop A's resale quote
-    assert 138.0 in prices     # Independent vendor quote
-    assert 120.0 not in prices # Patna quote excluded
+    city_prices = [q["price"] for q in city_resp.json()["quotes"]]
+    assert city_prices == sorted(city_prices)
+    assert city_prices[0] == 135.0
+    assert 120.0 not in city_prices
 
     # 2. Nearest-supplier query around Esplanade (radius 5 km)
     nearest_resp = client.get(
         "/api/v1/supplier-quotes/nearest",
-        params={
-            "lat": 22.5675,
-            "lng": 88.3500,
-            "radius_km": 5.0,
-            "article_id": "mustard_oil_1l",
-        },
+        params={"lat": 22.5675, "lng": 88.3500, "radius_km": 5.0, "article_id": "mustard_oil_1l"},
     )
     assert nearest_resp.status_code == 200
     nearest_quotes = nearest_resp.json()["quotes"]
-    assert len(nearest_quotes) >= 3
     distances = [q["distance_km"] for q in nearest_quotes]
     assert distances == sorted(distances)
-    assert nearest_quotes[0]["supplier_name"] == "Esplanade Oil Depot"
     assert all(q["normalized_city"] == "kolkata" for q in nearest_quotes)
 
-    # 3. Shop B's /resale-quotes/nearby excludes Shop B and sees Shop A + independent vendors
+    # 3. Shop B's /resale-quotes/nearby excludes Shop B and sees Shop A
     nearby_b = client.get(f"/api/v1/shops/{shop_b}/resale-quotes/nearby")
     assert nearby_b.status_code == 200
-    assert any(q["quote_id"] == q_a.json()["quote_id"] for q in nearby_b.json()["quotes"])
-    assert any(q["quote_id"] == q_ind.json()["quote_id"] for q in nearby_b.json()["quotes"])
+    assert any(q["quote_id"] == q_atta_id for q in nearby_b.json()["quotes"])
 
-    # 4. Procurement for Shop B picks Shop A's cheapest active resale quote (135 INR)
+    # 4. Shop B stages an order via REST for 10 packets of atta from Shop A's quote
+    b_atta_before = next(
+        i["current_qty"]
+        for i in client.get(f"/api/v1/shops/{shop_b}/inventory").json()["items"]
+        if i["sku_id"] == "atta_5kg"
+    )
+    stage_resp = client.post(
+        f"/api/v1/shops/{shop_b}/orders/stage",
+        json={"items": [{"quote_id": q_atta_id, "qty": 10}]},
+    )
+    assert stage_resp.status_code == 200
+    stage_body = stage_resp.json()
+    assert stage_body["status"] == "AWAITING_CONFIRMATION"
+    assert stage_body["orders"][0]["seller_shop_id"] == shop_a
+    assert stage_body["orders"][0]["supplier_name"] == "Gupta Kirana"
+    assert stage_body["total_inr"] == 2150.0
+    draft_id = stage_body["draft_id"]
+
+    # Confirm Shop B's order on credit -> Shop A's quote becomes sold (qty=0), inventory drops 40 -> 30,
+    # and Shop B's khata records 2150.0 debt owed to Shop A ('Gupta Kirana')
+    confirm_resp = client.post(
+        f"/api/v1/shops/{shop_b}/orders/{draft_id}/confirm",
+        json={"confirmation_source": "tap", "on_credit": True},
+    )
+    assert confirm_resp.status_code == 200
+    order_id = confirm_resp.json()["orders"][0]["order_id"]
+
+    shop_b_khata = client.get(f"/api/v1/shops/{shop_b}/khata/{shop_a}")
+    assert shop_b_khata.status_code == 200
+    assert shop_b_khata.json()["party_type"] == "shopkeeper"
+    assert shop_b_khata.json()["shop_id"] == shop_a
+    assert shop_b_khata.json()["balance_due_inr"] == 2150.0
+
+    updated_quote = client.get(f"/api/v1/supplier-quotes/{q_atta_id}").json()
+    assert updated_quote["qty"] == 0.0
+    assert updated_quote["status"] == "sold"
+
+    a_atta_after = next(
+        i["current_qty"]
+        for i in client.get(f"/api/v1/shops/{shop_a}/inventory").json()["items"]
+        if i["sku_id"] == "atta_5kg"
+    )
+    assert a_atta_after == 30.0
+
+    # Seller Shop A sees the incoming resale order on GET /sales-orders
+    sales_orders = client.get(f"/api/v1/shops/{shop_a}/sales-orders")
+    assert sales_orders.status_code == 200
+    assert sales_orders.json()["total_count"] == 1
+    assert sales_orders.json()["orders"][0]["buyer_shop_id"] == shop_b
+
+    # Buyer Shop B marks order received -> adds 10 packets to Shop B inventory (idempotently)
+    recv_1 = client.post(f"/api/v1/shops/{shop_b}/orders/{order_id}/receive")
+    assert recv_1.status_code == 200
+    assert recv_1.json()["already_received"] is False
+    assert recv_1.json()["order"]["received"] is True
+    assert recv_1.json()["updated_skus"] == ["atta_5kg"]
+
+    recv_2 = client.post(f"/api/v1/shops/{shop_b}/orders/{order_id}/receive")
+    assert recv_2.status_code == 200
+    assert recv_2.json()["already_received"] is True
+
+    b_atta_after = next(
+        i["current_qty"]
+        for i in client.get(f"/api/v1/shops/{shop_b}/inventory").json()["items"]
+        if i["sku_id"] == "atta_5kg"
+    )
+    assert b_atta_after == b_atta_before + 10.0
+
+    # 5. Voice tool procurement for Shop B also picks Shop A's cheapest mustard oil (135 INR)
     portal = client.portal
     assert portal is not None
     staged_b = portal.call(
@@ -523,20 +584,33 @@ def test_cross_shop_city_and_nearest_supplier_queries_and_procurement(
     assert staged_b["orders"][0]["supplier_name"] == "Gupta Kirana"
     assert staged_b["orders"][0]["items"][0]["unit_price_inr"] == 135.0
 
-    # 5. Procurement for Shop A excludes Shop A's own resale quote and picks Esplanade Oil Depot (138 INR)
-    staged_a = portal.call(
-        stage_best_price_order,
-        shop_a,
-        "sess_shop_a",
-        [{"item_query": "sarson tel", "qty": 10}],
+    # 6. Staging more qty than offered fails cleanly (no quote has >= 60 L)
+    too_big = client.post(
+        f"/api/v1/shops/{shop_b}/orders/stage",
+        json={"items": [{"sku_id": "mustard_oil_1l", "qty": 60}]},
     )
-    assert staged_a["orders"][0]["supplier_name"] == "Esplanade Oil Depot"
-    assert staged_a["orders"][0]["items"][0]["unit_price_inr"] == 138.0
+    assert too_big.status_code == 200
+    assert too_big.json()["status"] == "NO_MATCHING_ITEMS"
+
+    # 7. If seller deletes/exhausts a quote after staging, confirming fails safely with 409
+    q_oil_id = q_oil.json()["quote_id"]
+    race_stage = client.post(
+        f"/api/v1/shops/{shop_b}/orders/stage",
+        json={"items": [{"quote_id": q_oil_id, "qty": 5}]},
+    )
+    assert race_stage.status_code == 200
+    race_draft_id = race_stage.json()["draft_id"]
+    assert client.delete(f"/api/v1/shops/{shop_a}/resale-quotes/{q_oil_id}").status_code == 204
+    race_confirm = client.post(
+        f"/api/v1/shops/{shop_b}/orders/{race_draft_id}/confirm",
+        json={"confirmation_source": "tap"},
+    )
+    assert race_confirm.status_code == 409
 
 
 @pytest.mark.asyncio
 async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settings) -> None:
-    """Verify non-memory Firestore code paths write identical GeoPoint payloads and khata/{user_id}/entries."""
+    """Verify non-memory Firestore code paths write GeoPoint payloads, inventory-backed quotes, and khata entries."""
 
     class _FakeSnap:
         def __init__(self, data: dict[str, Any] | None) -> None:
@@ -646,7 +720,6 @@ async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settin
         def transaction(self) -> _FakeTxn:
             return _FakeTxn(self.store)
 
-    # Monkeypatch async_transactional decorator behavior for fake transaction
     orig_decorator = getattr(gcp_firestore, "async_transactional", None)
     if orig_decorator is not None:
         gcp_firestore.async_transactional = lambda fn: (lambda txn: fn(txn))
@@ -671,13 +744,28 @@ async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settin
         assert updated_user.balance_due_inr == 300.0
         assert f"shops/shop_x/khata/usr_123/entries/{entry.entry_id}" in fake_db.store
 
-        # 2. Resale quote atomic create/update/delete syncs identical docs with GeoPoint
+        # 2. Seed SKU in shop_x inventory (40 packets of atta)
+        await fs.upsert_sku(
+            "shop_x",
+            SKU(
+                sku_id="atta_5kg",
+                name="Aashirvaad Atta 5 kg",
+                unit="packet",
+                pack_size=5.0,
+                current_qty=40.0,
+                avg_daily_burn=2.0,
+                days_left=20.0,
+            ),
+        )
+
+        # 3. Inventory-backed resale quote create/update/fulfill/delete syncs both docs with GeoPoint
         quote = SupplierQuote(
             quote_id="rq_shared_01",
             shop_id="shop_x",
             owner_id="usr_owner",
             source_type="shop_resale",
             article_id="atta_5kg",
+            sku_id="atta_5kg",
             item="Aashirvaad Atta 5 kg",
             qty=10.0,
             unit="packet",
@@ -686,7 +774,7 @@ async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settin
             latitude=22.5726,
             longitude=88.3639,
         )
-        await fs.create_resale_quote_atomic("shop_x", quote)
+        await fs.create_resale_quote_from_inventory_atomic("shop_x", quote)
         r_doc = fake_db.store["shops/shop_x/resale_quotes/rq_shared_01"]
         s_doc = fake_db.store["supplier_quotes/rq_shared_01"]
         assert r_doc == s_doc
@@ -714,10 +802,17 @@ async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settin
         assert len(nearest) == 1
         assert nearest[0].distance_km == 0.0
 
-        # Update syncs both
-        await fs.update_resale_quote_atomic("shop_x", "rq_shared_01", {"price": 219.0})
+        # Update via inventory-backed atomic method
+        await fs.update_resale_quote_from_inventory_atomic("shop_x", "rq_shared_01", {"price": 219.0})
         assert fake_db.store["shops/shop_x/resale_quotes/rq_shared_01"] == fake_db.store["supplier_quotes/rq_shared_01"]
         assert fake_db.store["supplier_quotes/rq_shared_01"]["price"] == 219.0
+
+        # Fulfill 4 packets via order transaction -> quote qty 10 -> 6, inventory 40 -> 36
+        u_quote, u_sku = await fs.fulfill_resale_quote_order_atomic("shop_x", "rq_shared_01", "atta_5kg", 4.0)
+        assert u_quote.qty == 6.0
+        assert u_sku.current_qty == 36.0
+        assert fake_db.store["shops/shop_x/inventory/atta_5kg"]["current_qty"] == 36.0
+        assert fake_db.store["supplier_quotes/rq_shared_01"]["qty"] == 6.0
 
         # Delete removes both
         assert await fs.delete_resale_quote_atomic("shop_x", "rq_shared_01") is True

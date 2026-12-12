@@ -145,12 +145,12 @@ async def test_process_order_confirmed_and_khata_updated(
         event_type="khata.updated",
         shop_id="shop_demo_01",
         payload={
-            "user_id": "sharma_ji",
-            "user_name": "Sharma ji",
+            "user_id": "sharma_wholesale",
+            "user_name": "Sharma Wholesale",
             "entry_type": "credit",
             "amount_inr": 250.0,
-            "balance_due_inr": 700.0,
-            "note": "atta + tel",
+            "balance_due_inr": 3050.0,
+            "note": "atta + tel payable",
         },
     )
 
@@ -175,12 +175,12 @@ async def test_process_order_confirmed_and_khata_updated(
     assert khata_tab == "Khata"
     assert khata_row[1:] == [
         "shop_demo_01",
-        "sharma_ji",
-        "Sharma ji",
+        "sharma_wholesale",
+        "Sharma Wholesale",
         "credit",
         250.0,
-        700.0,
-        "atta + tel",
+        3050.0,
+        "atta + tel payable",
     ]
 
 

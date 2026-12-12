@@ -84,16 +84,14 @@ Define a `Settings(BaseSettings)` class with:
 
 ### 3.1 Cloud Firestore Collections (`shops/{shop_id}/...` and Top-Level Collections)
 - Top-level `users/{uid}`:
-  - `uid`, `role` ("shopkeeper" | "vendor"), `is_vendor` (bool), `has_shop` (bool), `vendor_id`, `shop_id` (str | None), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint`, `geohash`, `shopkeeper_name`, `shop_name`, `phone`, `email`, `gst_no`, `preferred_language`, `voice_rate`.
-- Top-level `vendors/{vendor_id}`:
-  - `vendor_id`, `user_id` (str | None), `shop_id` (str | None — null for independent vendors), `vendor_type` ("shopkeeper" | "independent"), `vendor_name`, `owner_name`, `phone`, `email`, `city`, `normalized_city`, `latitude`, `longitude`, `geopoint`, `geohash`, `preferred_channel`, `contact_target`, `active`.
-- Top-level `supplier_quotes/{quote_id}` (and identically synced `shops/{shop_id}/resale_quotes/{quote_id}` for shop-created quotes):
-  - `quote_id` (shared ID across both collections), `shop_id` (str | None), `owner_id` (str | None), `vendor_id`, `supplier_id`, `supplier_name`, `source_type` ("shop_resale" | "independent_vendor"), `article_id` (and `sku_id`), `item`, `qty`, `unit`, `price` (and `unit_price_inr`), `supplier_price`, `note`, `status` ("active" | "sold" | "inactive" | "expired"), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint` (GeoPoint), `geohash`, `preferred_channel`, `contact_target`, `delivery_eta_days`, `credit_days`, `valid_date`, `seller`, `created_at`, `updated_at`.
+  - `uid`, `role` ("shopkeeper"), `shop_id` (str | None), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint`, `geohash`, `shopkeeper_name`, `shop_name`, `phone`, `email`, `gst_no`, `preferred_language`, `voice_rate`.
+- Top-level `supplier_quotes/{quote_id}` (and identically synced `shops/{shop_id}/resale_quotes/{quote_id}` for shopkeeper excess-stock offers):
+  - `quote_id` (shared ID across both collections), `shop_id` (str), `owner_id` (str | None), `supplier_id`, `supplier_name`, `source_type` ("shop_resale"), `article_id` (and `sku_id`), `item`, `qty`, `unit`, `price` (and `unit_price_inr`), `supplier_price`, `note`, `status` ("active" | "sold" | "inactive" | "expired"), `city`, `normalized_city`, `latitude`, `longitude`, `geopoint` (GeoPoint), `geohash`, `preferred_channel`, `contact_target`, `delivery_eta_days`, `credit_days`, `valid_date`, `seller`, `created_at`, `updated_at`.
   - Composite indexes defined in `firestore.indexes.json` on `normalized_city`/`city`/`geohash` + `status`, `article_id`, `price`.
 - `shops/{shop_id}/inventory/{sku_id}`:
   - `sku_id` (str), `name` (str), `aliases` (list[str], lowercase Hinglish/English/Hindi transliterations), `unit` ("kg" | "L" | "packet" | "piece"), `pack_size` (float), `current_qty` (float), `reorder_threshold` (float), `avg_daily_burn` (float), `days_left` (float), `last_cost_price` (float), `last_supplier_id` (str), `last_supplier_name` (str), `updated_at` (datetime)
 - `shops/{shop_id}/khata/{user_id}`:
-  - `user_id` (str), `user_name` (str), `aliases` (list[str]), `phone` (str), `party_type` ("customer" | "shopkeeper" | "vendor"), `shop_id` (str | None), `vendor_id` (str | None), `balance_due_inr` (float), `updated_at` (datetime)
+  - `user_id` (str), `user_name` (str), `aliases` (list[str]), `phone` (str), `party_type` ("supplier" | "shopkeeper"), `shop_id` (str | None), `balance_due_inr` (float — debt owed by `shop_id` to this supplier/shopkeeper), `updated_at` (datetime)
   - Subcollection `entries/{entry_id}` (`shops/{shop_id}/khata/{user_id}/entries/{entry_id}`): `entry_id` (str), `user_id` (str), `amount_inr` (float), `entry_type` ("credit" | "payment"), `note` (str), `created_at` (datetime)
 - `shops/{shop_id}/invoices/{invoice_id}`:
   - `invoice_id` (str), `supplier_id` (str), `supplier_name` (str), `invoice_date` (ISO date str), `gcs_image_uri` (str | None), `items` (list[{`sku_id`, `sku_name`, `qty`, `unit`, `unit_price_inr`}]), `total_inr` (float), `created_at` (datetime)
@@ -121,7 +119,7 @@ Must seed `shop_id = "shop_demo_01"` idempotently with 25–30 Indian kirana SKU
 3. `cheeni_1kg` ("Sugar / Cheeni", aliases: `["cheeni", "chini", "sugar", "shakkar"]`): `current_qty = 18`, `unit = "kg"`, `avg_daily_burn = 4.0`, `last_cost_price = 44.0`, `last_supplier_name = "Gupta Traders"`.
    - Today's quotes: **Gupta Traders** (`42.0`, delivery_eta_days: `1`, channel: `"call"`), Sharma Wholesale (`45.0`, channel: `"whatsapp"`).
 4. `chana_dal_1kg` ("Chana Dal 1 kg", aliases: `["chana dal", "dal"]`): `current_qty = 14`, `unit = "kg"`, `avg_daily_burn = 2.0`, `days_left = 7.0`.
-5. Khata customer: `sharma_ji` ("Sharma ji", aliases: `["sharma", "sharma ji"]`), `balance_due_inr = 450.0`.
+5. Khata payable accounts: `gupta_traders` ("Gupta Traders", `party_type="shopkeeper"`, `balance_due_inr = 4500.0`), `sharma_wholesale` ("Sharma Wholesale", `party_type="shopkeeper"`, `balance_due_inr = 2800.0`), `metro_dairy` (`balance_due_inr = 1250.0`), and `kolkata_oil_mill` (`party_type="supplier"`, `balance_due_inr = 3200.0`).
 
 ---
 

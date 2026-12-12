@@ -508,12 +508,12 @@ def test_pubsub_events_worker_sheets_bigquery_and_validation(
             "event_type": "khata.updated",
             "shop_id": demo_shop_id,
             "payload": {
-                "customer_id": "sharma_ji",
-                "customer_name": "Sharma ji",
+                "supplier_id": "sharma_wholesale",
+                "supplier_name": "Sharma Wholesale",
                 "entry_type": "credit",
                 "amount_inr": 150.0,
-                "balance_due_inr": 600.0,
-                "note": "tel udhar",
+                "balance_due_inr": 2950.0,
+                "note": "tel udhar owed to Sharma Wholesale",
             },
         }
     )
@@ -522,12 +522,12 @@ def test_pubsub_events_worker_sheets_bigquery_and_validation(
     assert sheets.recorded_rows[-1][0] == "Khata"
     assert sheets.recorded_rows[-1][1][1:8] == [
         demo_shop_id,
-        "sharma_ji",
-        "Sharma ji",
+        "sharma_wholesale",
+        "Sharma Wholesale",
         "credit",
         150.0,
-        600.0,
-        "tel udhar",
+        2950.0,
+        "tel udhar owed to Sharma Wholesale",
     ]
 
     # 5. Invalid base64 -> 400

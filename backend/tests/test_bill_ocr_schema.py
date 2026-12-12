@@ -328,44 +328,44 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
     assert ui_events[0].payload["sku_id"] == "mustard_oil_1l"
     assert ui_events[0].payload["current_qty"] == 5.0
 
-    # 3. record_khata_entry (credit & payment + error guards)
+    # 3. record_khata_entry (supplier/shopkeeper debt credit & repayment + error guards)
     credit_res = await record_khata_entry(
         shop_id=demo_shop_id,
-        user_name="Sharma ji",
+        user_name="Sharma Wholesale",
         amount_inr=150.0,
         entry_type="credit",
-        note="1L sarson tel udhar",
+        note="1L sarson tel udhar from Sharma Wholesale",
         tool_context=tool_ctx,
     )
     assert credit_res["recorded"] is True
-    assert credit_res["user_id"] == "sharma_ji"
+    assert credit_res["user_id"] == "sharma_wholesale"
     assert credit_res["entry_type"] == "credit"
-    assert credit_res["balance_due_inr"] == 600.0
+    assert credit_res["balance_due_inr"] == 2950.0
 
     payment_res = await record_khata_entry(
         shop_id=demo_shop_id,
         user_name="sharma",
         amount_inr=200.0,
         entry_type="payment",
-        note="UPI repayment",
+        note="UPI repayment to Sharma Wholesale",
         tool_context=tool_ctx,
     )
     assert payment_res["recorded"] is True
-    assert payment_res["balance_due_inr"] == 400.0
+    assert payment_res["balance_due_inr"] == 2750.0
 
-    unknown_cust_res = await record_khata_entry(
+    unknown_creditor_res = await record_khata_entry(
         shop_id=demo_shop_id,
-        user_name="Unknown Customer XYZ",
+        user_name="Unknown Supplier XYZ",
         amount_inr=50.0,
         entry_type="credit",
     )
-    assert unknown_cust_res["recorded"] is False
-    assert unknown_cust_res["found"] is False
+    assert unknown_creditor_res["recorded"] is False
+    assert unknown_creditor_res["found"] is False
 
     with pytest.raises(ValueError, match="Invalid entry_type"):
         await record_khata_entry(
             shop_id=demo_shop_id,
-            user_name="Sharma ji",
+            user_name="Sharma Wholesale",
             amount_inr=50.0,
             entry_type="refund",
         )
@@ -373,7 +373,7 @@ async def test_clerk_tools_and_forecast_tools_with_seeded_services(
     with pytest.raises(ValueError, match="greater than 0"):
         await record_khata_entry(
             shop_id=demo_shop_id,
-            user_name="Sharma ji",
+            user_name="Sharma Wholesale",
             amount_inr=0.0,
             entry_type="credit",
         )

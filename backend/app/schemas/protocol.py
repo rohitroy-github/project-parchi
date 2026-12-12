@@ -24,10 +24,9 @@ from app.schemas.domain import (
     SKUUnit,
     ShopMetadata,
     ShopProfile,
+    SupplierOrderGroup,
     SupplierQuote,
     UserRole,
-    Vendor,
-    VendorType,
     VoiceRate,
     normalize_email,
     normalize_gstin,
@@ -172,12 +171,76 @@ class InventoryResponse(BaseModel):
     total_count: int = 0
 
 
+class OrderStageItemInput(BaseModel):
+    """Single item requested when staging a procurement order via REST."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    sku_id: str | None = None
+    item_query: str = ""
+    qty: float = Field(gt=0)
+    quote_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_item_aliases(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        if not data.get("item_query"):
+            data["item_query"] = data.get("item") or data.get("name") or ""
+        if data.get("qty") is None:
+            if data.get("quantity") is not None:
+                data["qty"] = data["quantity"]
+            elif data.get("amount") is not None:
+                data["qty"] = data["amount"]
+        return data
+
+    @model_validator(mode="after")
+    def _require_target(self) -> "OrderStageItemInput":
+        if not (self.sku_id or self.item_query.strip() or self.quote_id):
+            raise ValueError("One of sku_id, item_query, or quote_id must be provided")
+        return self
+
+
+class OrderStageRequest(BaseModel):
+    """Request body for POST /api/v1/shops/{shop_id}/orders/stage."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[OrderStageItemInput] = Field(min_length=1)
+    session_id: str | None = None
+
+
+class OrderStageResponse(BaseModel):
+    """Response for POST /api/v1/shops/{shop_id}/orders/stage."""
+
+    draft_id: str | None = None
+    shop_id: str
+    status: str
+    orders: list[SupplierOrderGroup] = Field(default_factory=list)
+    total_inr: float = Field(default=0.0, ge=0)
+    total_savings_inr: float = Field(default=0.0, ge=0)
+    expires_at: datetime | None = None
+    unmatched_items: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class OrderReceiveResponse(BaseModel):
+    """Response for POST /api/v1/shops/{shop_id}/orders/{order_id}/receive."""
+
+    order: ConfirmedOrder
+    already_received: bool = False
+    updated_skus: list[str] = Field(default_factory=list)
+
+
 class OrderConfirmRequest(BaseModel):
     """Optional body for POST /api/v1/shops/{shop_id}/orders/{draft_id}/confirm."""
 
     model_config = ConfigDict(extra="ignore")
 
     confirmation_source: Literal["voice", "tap"] = "tap"
+    on_credit: bool = False
 
 
 class OrderConfirmResponse(BaseModel):
@@ -293,7 +356,7 @@ class ParchiEvent(BaseModel):
     timestamp: datetime = Field(default_factory=_utc_now)
 
 
-# --- Shopkeeper & Independent Vendor Auth / Onboarding Models ---
+# --- Shopkeeper Auth / Onboarding Models ---
 
 
 class SignUpRequest(BaseModel):
@@ -344,54 +407,6 @@ class SignUpRequest(BaseModel):
         return self
 
 
-class VendorSignUpRequest(BaseModel):
-    """Registration payload for an independent vendor without opening a shop."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    vendor_name: str = Field(min_length=2, max_length=80)
-    owner_name: str = Field(min_length=2, max_length=60)
-    phone: str
-    email: str
-    password: str = Field(min_length=6)
-    gst_no: str | None = None
-    city: str = Field(min_length=2, max_length=60)
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    preferred_channel: PreferredChannel = "whatsapp"
-    contact_target: str | None = None
-    preferred_language: AppLanguage = "hinglish"
-    voice_rate: VoiceRate = 1.0
-
-    @field_validator("vendor_name", "owner_name", "city")
-    @classmethod
-    def _strip_text(cls, value: str) -> str:
-        cleaned = value.strip()
-        if len(cleaned) < 2:
-            raise ValueError("validation.required")
-        return cleaned
-
-    @field_validator("phone")
-    @classmethod
-    def _validate_phone(cls, value: str) -> str:
-        return normalize_indian_phone(value)
-
-    @field_validator("email")
-    @classmethod
-    def _validate_email(cls, value: str) -> str:
-        return normalize_email(value)
-
-    @field_validator("gst_no")
-    @classmethod
-    def _validate_gst(cls, value: str | None) -> str | None:
-        return normalize_gstin(value)
-
-    @model_validator(mode="after")
-    def _check_geo(self) -> "VendorSignUpRequest":
-        _validate_lat_lng_pair(self.latitude, self.longitude)
-        return self
-
-
 class LoginRequest(BaseModel):
     """Payload matching frontend LoginInput."""
 
@@ -407,13 +422,12 @@ class LoginRequest(BaseModel):
 
 
 class AuthSessionResponse(BaseModel):
-    """Auth response returning AuthUser, ShopProfile (with shop_id/vendor_id), and token."""
+    """Auth response returning AuthUser, ShopProfile (with shop_id), and token."""
 
     ok: Literal[True] = True
     user: AuthUser
     profile: ShopProfile
     shop_id: str | None = None
-    vendor_id: str | None = None
     role: UserRole = "shopkeeper"
     access_token: str
     token_type: Literal["bearer"] = "bearer"
@@ -498,78 +512,10 @@ class ShopResponse(BaseModel):
     seeded_skus: int = 0
 
 
-# --- Vendor CRUD Models ---
+class ShopsListResponse(BaseModel):
+    """Shop directory listing response."""
 
-
-class VendorCreateRequest(BaseModel):
-    """Create or update a standalone vendor (independent or shop-linked)."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    vendor_id: str | None = None
-    user_id: str | None = None
-    shop_id: str | None = None
-    vendor_type: VendorType = "independent"
-    vendor_name: str = Field(min_length=2, max_length=100)
-    owner_name: str = ""
-    phone: str = ""
-    email: str = ""
-    gst_no: str | None = None
-    city: str = ""
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    preferred_channel: PreferredChannel = "whatsapp"
-    contact_target: str = ""
-
-    @field_validator("gst_no")
-    @classmethod
-    def _validate_gst(cls, value: str | None) -> str | None:
-        return normalize_gstin(value)
-
-    @model_validator(mode="after")
-    def _check_geo(self) -> "VendorCreateRequest":
-        _validate_lat_lng_pair(self.latitude, self.longitude)
-        return self
-
-
-class VendorUpdateRequest(BaseModel):
-    """Partial update to a vendor record."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    vendor_name: str | None = Field(default=None, min_length=2, max_length=100)
-    owner_name: str | None = None
-    phone: str | None = None
-    email: str | None = None
-    gst_no: str | None = None
-    city: str | None = None
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    preferred_channel: PreferredChannel | None = None
-    contact_target: str | None = None
-    active: bool | None = None
-
-    @field_validator("gst_no")
-    @classmethod
-    def _validate_gst(cls, value: str | None) -> str | None:
-        return normalize_gstin(value)
-
-    @model_validator(mode="after")
-    def _check_geo(self) -> "VendorUpdateRequest":
-        _validate_lat_lng_pair(self.latitude, self.longitude)
-        return self
-
-
-class VendorResponse(BaseModel):
-    """Single vendor response."""
-
-    vendor: Vendor
-
-
-class VendorsListResponse(BaseModel):
-    """Vendor listing response."""
-
-    vendors: list[Vendor] = Field(default_factory=list)
+    shops: list[ShopMetadata] = Field(default_factory=list)
     total_count: int = 0
 
 
@@ -577,7 +523,7 @@ class VendorsListResponse(BaseModel):
 
 
 class KhataUserUpsertRequest(BaseModel):
-    """Create or update a khata counterparty under shops/{shop_id}/khata/{user_id}."""
+    """Create or update a supplier/shopkeeper debt account under shops/{shop_id}/khata/{user_id}."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -585,30 +531,30 @@ class KhataUserUpsertRequest(BaseModel):
     user_name: str = Field(min_length=1, max_length=120)
     aliases: list[str] = Field(default_factory=list)
     phone: str = ""
-    party_type: KhataPartyType = "customer"
+    party_type: KhataPartyType = "supplier"
     shop_id: str | None = None
-    vendor_id: str | None = None
     balance_due_inr: float = 0.0
 
     @model_validator(mode="before")
     @classmethod
-    def _coerce_legacy(cls, value: Any) -> Any:
+    def _coerce_aliases(cls, value: Any) -> Any:
         if not isinstance(value, dict):
             return value
         data = dict(value)
-        if not data.get("user_id") and data.get("customer_id"):
-            data["user_id"] = data["customer_id"]
-        if not data.get("user_name") and data.get("customer_name"):
-            data["user_name"] = data["customer_name"]
+        if not data.get("user_id") and data.get("supplier_id"):
+            data["user_id"] = data["supplier_id"]
+        if not data.get("user_name") and data.get("supplier_name"):
+            data["user_name"] = data["supplier_name"]
         return data
 
 
 class KhataUsersListResponse(BaseModel):
-    """List of khata counterparty accounts for a shop."""
+    """List of supplier/shopkeeper debt accounts owed by a shop."""
 
     shop_id: str
     users: list[KhataUser] = Field(default_factory=list)
     total_count: int = 0
+    total_payable_inr: float = 0.0
 
 
 class KhataEntryCreateRequest(BaseModel):
@@ -684,11 +630,11 @@ class OrdersListResponse(BaseModel):
     total_count: int = 0
 
 
-# --- Resale Quotes & Unified Supplier Quotes Models ---
+# --- Shop Excess-Stock Resale Quotes Models ---
 
 
 class ResaleQuoteCreateRequest(BaseModel):
-    """Create a shop resale quote (writes atomically to resale_quotes and supplier_quotes)."""
+    """Create a shopkeeper excess-stock resale quote backed by shop inventory."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -697,7 +643,7 @@ class ResaleQuoteCreateRequest(BaseModel):
     sku_id: str | None = None
     item: str = ""
     qty: float = Field(default=1.0, gt=0)
-    unit: str = "kg"
+    unit: str | None = None
     price: float = Field(gt=0)
     supplier_price: float | None = Field(default=None, ge=0)
     note: str = ""
@@ -710,7 +656,6 @@ class ResaleQuoteCreateRequest(BaseModel):
     delivery_eta_days: int = Field(default=1, ge=0)
     credit_days: int = Field(default=0, ge=0)
     valid_date: str | None = None
-    require_inventory_article: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -771,56 +716,8 @@ class ResaleQuoteUpdateRequest(BaseModel):
         return self
 
 
-class SupplierQuoteCreateRequest(BaseModel):
-    """Create a quote in top-level supplier_quotes (independent vendor or shop-backed)."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    quote_id: str | None = None
-    shop_id: str | None = None
-    owner_id: str | None = None
-    vendor_id: str | None = None
-    supplier_name: str = ""
-    article_id: str | None = None
-    sku_id: str | None = None
-    item: str = ""
-    qty: float = Field(default=1.0, gt=0)
-    unit: str = "unit"
-    price: float = Field(gt=0)
-    supplier_price: float | None = Field(default=None, ge=0)
-    note: str = ""
-    status: QuoteStatus = "active"
-    city: str = ""
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    preferred_channel: PreferredChannel = "whatsapp"
-    contact_target: str = ""
-    delivery_eta_days: int = Field(default=1, ge=0)
-    credit_days: int = Field(default=0, ge=0)
-    valid_date: str | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _coerce_aliases(cls, value: Any) -> Any:
-        if not isinstance(value, dict):
-            return value
-        data = dict(value)
-        if data.get("price") is None and data.get("unit_price_inr") is not None:
-            data["price"] = data["unit_price_inr"]
-        if not data.get("quote_id") and data.get("id"):
-            data["quote_id"] = data["id"]
-        return data
-
-    @model_validator(mode="after")
-    def _validate_fields(self) -> "SupplierQuoteCreateRequest":
-        _validate_lat_lng_pair(self.latitude, self.longitude)
-        if not self.item.strip() and not (self.article_id or self.sku_id):
-            raise ValueError("Either item or article_id/sku_id must be provided")
-        return self
-
-
 class SupplierQuotesListResponse(BaseModel):
-    """List of unified supplier/resale quotes."""
+    """List of shopkeeper resale quotes."""
 
     quotes: list[SupplierQuote] = Field(default_factory=list)
     total_count: int = 0

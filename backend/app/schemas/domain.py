@@ -12,11 +12,10 @@ from app.services.geo import encode_geohash, normalize_city
 
 SKUUnit = Literal["kg", "L", "packet", "piece"]
 KhataEntryType = Literal["credit", "payment"]
-KhataPartyType = Literal["customer", "shopkeeper", "vendor"]
-UserRole = Literal["shopkeeper", "vendor"]
-VendorType = Literal["shopkeeper", "independent"]
+KhataPartyType = Literal["supplier", "shopkeeper"]
+UserRole = Literal["shopkeeper"]
 QuoteStatus = Literal["active", "sold", "inactive", "expired"]
-QuoteSourceType = Literal["shop_resale", "independent_vendor"]
+QuoteSourceType = Literal["shop_resale"]
 PreferredChannel = Literal["whatsapp", "gmail", "call"]
 OrderDraftStatus = Literal["AWAITING_CONFIRMATION", "CONFIRMED", "CANCELLED", "EXPIRED"]
 DispatchStatus = Literal["DISPATCHED", "MOCK_DISPATCHED", "FAILED"]
@@ -150,7 +149,7 @@ class SKU(BaseModel):
 
 
 class KhataEntry(BaseModel):
-    """Individual credit/payment ledger entry under shops/{shop_id}/khata/{user_id}/entries/{entry_id}."""
+    """Individual debt/repayment ledger entry under shops/{shop_id}/khata/{user_id}/entries/{entry_id}."""
 
     model_config = ConfigDict(extra="ignore")
 
@@ -164,21 +163,16 @@ class KhataEntry(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _coerce_legacy_fields(cls, value: Any) -> Any:
-        if isinstance(value, dict) and not value.get("user_id") and value.get("customer_id"):
-            return {**value, "user_id": value["customer_id"]}
+        if isinstance(value, dict) and not value.get("user_id") and value.get("supplier_id"):
+            return {**value, "user_id": value["supplier_id"]}
         return value
-
-    @property
-    def customer_id(self) -> str:
-        """Backward-compatible alias for user_id."""
-        return self.user_id
 
 
 class KhataUser(BaseModel):
-    """Counterparty credit account stored under shops/{shop_id}/khata/{user_id}.
+    """Payable debt ledger account for a supplier or fellow shopkeeper under shops/{shop_id}/khata/{user_id}.
 
-    A khata counterparty can be a retail customer, another shopkeeper (acting as
-    both shopkeeper and vendor), or an independent vendor.
+    Tracks money owed by this shop (`balance_due_inr`) to external wholesale suppliers
+    (`party_type='supplier'`) or peer Parchi shopkeepers (`party_type='shopkeeper'`).
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -187,9 +181,8 @@ class KhataUser(BaseModel):
     user_name: str
     aliases: list[str] = Field(default_factory=list)
     phone: str = ""
-    party_type: KhataPartyType = "customer"
+    party_type: KhataPartyType = "supplier"
     shop_id: str | None = None
-    vendor_id: str | None = None
     balance_due_inr: float = 0.0
     updated_at: datetime = Field(default_factory=utc_now)
 
@@ -199,24 +192,11 @@ class KhataUser(BaseModel):
         if not isinstance(value, dict):
             return value
         data = dict(value)
-        if not data.get("user_id") and data.get("customer_id"):
-            data["user_id"] = data["customer_id"]
-        if not data.get("user_name") and data.get("customer_name"):
-            data["user_name"] = data["customer_name"]
+        if not data.get("user_id") and data.get("supplier_id"):
+            data["user_id"] = data["supplier_id"]
+        if not data.get("user_name") and data.get("supplier_name"):
+            data["user_name"] = data["supplier_name"]
         return data
-
-    @property
-    def customer_id(self) -> str:
-        """Backward-compatible alias for user_id."""
-        return self.user_id
-
-    @property
-    def customer_name(self) -> str:
-        """Backward-compatible alias for user_name."""
-        return self.user_name
-
-
-KhataCustomer = KhataUser
 
 
 class InvoiceItem(BaseModel):
@@ -287,36 +267,33 @@ class ParsedNoteSchema(BaseModel):
 
 
 class QuoteSellerInfo(BaseModel):
-    """Seller contact snapshot embedded in unified supplier_quotes / resale_quotes."""
+    """Seller shop contact snapshot embedded in unified supplier_quotes / resale_quotes."""
 
     model_config = ConfigDict(extra="ignore")
 
-    vendor_id: str = ""
     user_id: str | None = None
-    shop_id: str | None = None
+    shop_id: str = ""
     shop_name: str = ""
     shopkeeper_name: str = ""
     phone: str = ""
     city: str = ""
-    vendor_type: VendorType = "independent"
 
 
 class SupplierQuote(BaseModel):
-    """Unified quote stored identically in supplier_quotes/{quote_id} and shops/{shop_id}/resale_quotes/{quote_id}."""
+    """Shopkeeper excess-stock resale quote stored identically in supplier_quotes/{quote_id} and shops/{shop_id}/resale_quotes/{quote_id}."""
 
     model_config = ConfigDict(extra="ignore")
 
     quote_id: str
-    shop_id: str | None = None
+    shop_id: str
     owner_id: str | None = None
-    vendor_id: str = ""
     supplier_id: str = ""
     supplier_name: str = ""
-    source_type: QuoteSourceType = "independent_vendor"
+    source_type: QuoteSourceType = "shop_resale"
     article_id: str = ""
     sku_id: str = ""
     item: str = ""
-    qty: float = Field(default=1.0, gt=0)
+    qty: float = Field(default=1.0, ge=0)
     unit: str = "unit"
     price: float = Field(gt=0)
     unit_price_inr: float = Field(gt=0)
@@ -371,67 +348,28 @@ class SupplierQuote(BaseModel):
 
     @model_validator(mode="after")
     def _normalize_fields(self) -> "SupplierQuote":
+        if not self.shop_id.strip():
+            raise ValueError("shop_id is required for shop resale quotes")
+        self.shop_id = self.shop_id.strip()
         if not self.article_id and self.sku_id:
             self.article_id = self.sku_id
         elif not self.sku_id and self.article_id:
             self.sku_id = self.article_id
         if not self.item and self.article_id:
             self.item = self.article_id
-        if not self.vendor_id:
-            self.vendor_id = self.supplier_id or self.owner_id or self.shop_id or ""
         if not self.supplier_id:
-            self.supplier_id = self.vendor_id or self.shop_id or ""
+            self.supplier_id = self.shop_id
         if not self.supplier_name and self.seller is not None:
             self.supplier_name = self.seller.shop_name or self.seller.shopkeeper_name
-        if self.seller is None and (self.supplier_name or self.shop_id or self.vendor_id):
+        if self.seller is None:
             self.seller = QuoteSellerInfo(
-                vendor_id=self.vendor_id,
                 user_id=self.owner_id,
                 shop_id=self.shop_id,
                 shop_name=self.supplier_name,
                 shopkeeper_name="",
                 phone=self.contact_target,
                 city=self.city,
-                vendor_type="shopkeeper" if self.shop_id else "independent",
             )
-        return _apply_city_and_geo(self)
-
-
-class Vendor(BaseModel):
-    """Vendor entity stored at top-level vendors/{vendor_id}.
-
-    Represents either a shopkeeper acting as a vendor (`vendor_type='shopkeeper'`,
-    `shop_id` set) or an independent vendor who sells without opening a shop
-    (`vendor_type='independent'`, `shop_id=None`).
-    """
-
-    model_config = ConfigDict(extra="ignore")
-
-    vendor_id: str
-    user_id: str | None = None
-    shop_id: str | None = None
-    vendor_type: VendorType = "independent"
-    vendor_name: str
-    owner_name: str = ""
-    phone: str = ""
-    email: str = ""
-    gst_no: str | None = None
-    city: str = ""
-    normalized_city: str = ""
-    latitude: float | None = Field(default=None, ge=-90.0, le=90.0)
-    longitude: float | None = Field(default=None, ge=-180.0, le=180.0)
-    geopoint: GeoPointCoord | None = None
-    geohash: str | None = None
-    preferred_channel: PreferredChannel = "whatsapp"
-    contact_target: str = ""
-    active: bool = True
-    created_at: str = Field(default_factory=lambda: utc_now().isoformat())
-    updated_at: str = Field(default_factory=lambda: utc_now().isoformat())
-
-    @model_validator(mode="after")
-    def _normalize_fields(self) -> "Vendor":
-        if not self.contact_target:
-            self.contact_target = self.phone or self.email
         return _apply_city_and_geo(self)
 
 
@@ -449,14 +387,17 @@ class OrderDraftLineItem(BaseModel):
     last_supplier_name: str
     line_total_inr: float = Field(ge=0)
     line_savings_inr: float = Field(ge=0)
+    quote_id: str | None = None
+    seller_sku_id: str | None = None
 
 
 class SupplierOrderGroup(BaseModel):
-    """Supplier-grouped items inside a pending order draft."""
+    """Seller-shop-grouped items inside a pending order draft."""
 
     model_config = ConfigDict(extra="ignore")
 
     supplier_id: str
+    seller_shop_id: str | None = None
     supplier_name: str
     channel: PreferredChannel
     contact_target: str
@@ -481,12 +422,14 @@ class OrderDraft(BaseModel):
 
 
 class ConfirmedOrder(BaseModel):
-    """Dispatched purchase order under shops/{shop_id}/orders/{order_id}."""
+    """Dispatched purchase order under shops/{shop_id}/orders/{order_id} (and seller sales_orders)."""
 
     model_config = ConfigDict(extra="ignore")
 
     order_id: str
     draft_id: str
+    buyer_shop_id: str | None = None
+    seller_shop_id: str | None = None
     supplier_id: str
     supplier_name: str
     items: list[OrderDraftLineItem] = Field(default_factory=list)
@@ -495,6 +438,8 @@ class ConfirmedOrder(BaseModel):
     dispatch_channel: str
     dispatch_status: DispatchStatus
     external_ref: str
+    received: bool = False
+    received_at: datetime | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -553,15 +498,12 @@ class AuthUser(BaseModel):
 
 
 class ShopProfile(BaseModel):
-    """User profile stored under users/{uid} (shopkeeper-vendor or independent vendor)."""
+    """Shopkeeper profile stored under users/{uid}."""
 
     model_config = ConfigDict(extra="ignore")
 
     uid: str = ""
     role: UserRole = "shopkeeper"
-    is_vendor: bool = True
-    has_shop: bool = True
-    vendor_id: str | None = None
     shopkeeper_name: str
     shop_name: str = ""
     phone: str
@@ -602,7 +544,6 @@ class AuthAccountRecord(BaseModel):
     password_salt: str
     password_hash: str
     shop_id: str | None = None
-    vendor_id: str | None = None
     role: UserRole = "shopkeeper"
     display_name: str | None = None
     provider: AuthProvider = "password"
@@ -616,7 +557,6 @@ class ShopMetadata(BaseModel):
 
     shop_id: str
     owner_uid: str
-    vendor_id: str | None = None
     shopkeeper_name: str
     shop_name: str
     phone: str
@@ -633,6 +573,4 @@ class ShopMetadata(BaseModel):
 
     @model_validator(mode="after")
     def _normalize_fields(self) -> "ShopMetadata":
-        if not self.vendor_id:
-            self.vendor_id = self.owner_uid
         return _apply_city_and_geo(self)

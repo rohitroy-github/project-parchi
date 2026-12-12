@@ -1,11 +1,11 @@
-"""REST routes for shop khata accounts and shops/{shop_id}/khata/{user_id}/entries."""
+"""REST routes for shopkeeper payable khata accounts (suppliers & peer shopkeepers)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 
 from app.config import get_logger
-from app.schemas.domain import KhataUser, slugify_identifier, utc_now
+from app.schemas.domain import KhataPartyType, KhataUser, slugify_identifier, utc_now
 from app.schemas.protocol import (
     KhataEntriesListResponse,
     KhataEntryCreateRequest,
@@ -23,11 +23,20 @@ router = APIRouter(tags=["khata"])
 
 
 @router.get("/api/v1/shops/{shop_id}/khata", response_model=KhataUsersListResponse)
-async def list_khata_users(shop_id: str) -> KhataUsersListResponse:
-    """List all khata counterparty accounts (customers, shopkeepers, vendors) for a shop."""
-    users = await get_services().firestore.list_khata_users(shop_id)
+async def list_khata_users(
+    shop_id: str,
+    party_type: KhataPartyType | None = None,
+) -> KhataUsersListResponse:
+    """List all supplier/shopkeeper debt accounts owed by a shop."""
+    users = await get_services().firestore.list_khata_users(shop_id, party_type=party_type)
     users.sort(key=lambda u: u.user_id)
-    return KhataUsersListResponse(shop_id=shop_id, users=users, total_count=len(users))
+    total_payable = round(sum(u.balance_due_inr for u in users), 2)
+    return KhataUsersListResponse(
+        shop_id=shop_id,
+        users=users,
+        total_count=len(users),
+        total_payable_inr=total_payable,
+    )
 
 
 @router.post(
@@ -39,12 +48,12 @@ async def upsert_khata_user(
     shop_id: str,
     payload: KhataUserUpsertRequest,
 ) -> KhataUser:
-    """Create or update a khata counterparty under shops/{shop_id}/khata/{user_id}."""
+    """Create or update a supplier/shopkeeper debt account under shops/{shop_id}/khata/{user_id}."""
     firestore = get_services().firestore
     user_id = (
         payload.user_id.strip()
         if payload.user_id and payload.user_id.strip()
-        else slugify_identifier(payload.user_name, fallback="user")
+        else slugify_identifier(payload.user_name, fallback="supplier")
     )
     aliases = list(
         dict.fromkeys(
@@ -61,11 +70,37 @@ async def upsert_khata_user(
         phone=payload.phone.strip(),
         party_type=payload.party_type,
         shop_id=payload.shop_id,
-        vendor_id=payload.vendor_id,
         balance_due_inr=round(float(payload.balance_due_inr), 2),
         updated_at=utc_now(),
     )
     return await firestore.upsert_khata_user(shop_id, user)
+
+
+@router.get("/api/v1/shops/{shop_id}/khata/{user_id}", response_model=KhataUser)
+async def get_khata_user(shop_id: str, user_id: str) -> KhataUser:
+    """Fetch a single supplier/shopkeeper debt account."""
+    khata_user = await get_services().firestore.get_khata_user(shop_id, user_id)
+    if khata_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Khata account '{user_id}' not found in shop '{shop_id}'",
+        )
+    return khata_user
+
+
+@router.delete(
+    "/api/v1/shops/{shop_id}/khata/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_khata_user(shop_id: str, user_id: str) -> Response:
+    """Delete a supplier/shopkeeper debt account and its ledger entries."""
+    deleted = await get_services().firestore.delete_khata_user(shop_id, user_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Khata account '{user_id}' not found in shop '{shop_id}'",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
@@ -73,13 +108,13 @@ async def upsert_khata_user(
     response_model=KhataEntriesListResponse,
 )
 async def list_khata_entries(shop_id: str, user_id: str) -> KhataEntriesListResponse:
-    """List ledger entries under shops/{shop_id}/khata/{user_id}/entries."""
+    """List debt/repayment entries under shops/{shop_id}/khata/{user_id}/entries."""
     firestore = get_services().firestore
     khata_user = await firestore.get_khata_user(shop_id, user_id)
     if khata_user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Khata user '{user_id}' not found in shop '{shop_id}'",
+            detail=f"Khata account '{user_id}' not found in shop '{shop_id}'",
         )
     entries = await firestore.list_khata_entries(shop_id, user_id)
     return KhataEntriesListResponse(
@@ -100,7 +135,7 @@ async def create_khata_entry(
     user_id: str,
     payload: KhataEntryCreateRequest,
 ) -> KhataEntryResponse:
-    """Atomically record a credit/payment entry under shops/{shop_id}/khata/{user_id}/entries."""
+    """Atomically record debt taken ('credit') or repaid ('payment') to a supplier/shopkeeper."""
     services = get_services()
     with traced_span(
         "khata.create_entry",

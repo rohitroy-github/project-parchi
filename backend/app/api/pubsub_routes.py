@@ -181,8 +181,8 @@ async def process_parchi_event(
             return {"sheets": sheets_result}
 
         if event.event_type == "khata.updated":
-            user_id = _payload_str(payload, "user_id") or _payload_str(payload, "customer_id")
-            user_name = _payload_str(payload, "user_name") or _payload_str(payload, "customer_name")
+            user_id = _payload_str(payload, "user_id") or _payload_str(payload, "supplier_id")
+            user_name = _payload_str(payload, "user_name") or _payload_str(payload, "supplier_name")
             entry_type = _payload_str(payload, "entry_type")
             amount_inr = _payload_float(payload, "amount_inr", 0.0)
             balance_due_inr = _payload_float(payload, "balance_due_inr", 0.0)

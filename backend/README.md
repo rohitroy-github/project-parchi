@@ -16,11 +16,11 @@ Parchi-Backend/
 │   ├── services/                # Firestore, BigQuery, GCS, Pub/Sub, Gmail, Sheets, Comms, Geo
 │   ├── tools/                   # Clerk, Forecast, Procurement tools + session UI event bus
 │   ├── agents/                  # store_manager (Live) + search/clerk/forecaster/procurement
-│   └── api/                     # WS /ws/voice/{shop_id}, REST/Khata/Vendor/Quotes/PubSub routes
+│   └── api/                     # WS /ws/voice/{shop_id}, REST/Khata/Quotes/PubSub routes
 ├── scripts/
 │   ├── setup_gcp.sh             # Provision APIs, Firestore (+ indexes), BQ, GCS, Pub/Sub, AR, IAM
 │   ├── create_bq_views.sql      # BigQuery parchi_analytics.sales_daily + v_sku_burn_rate
-│   ├── seed_demo_data.py        # Idempotent demo seeder for shop_demo_01, vendors & supplier_quotes
+│   ├── seed_demo_data.py        # Idempotent demo seeder for shop_demo_01, peer shops & quotes
 │   └── test_voice_client.html   # Browser test harness (16kHz mic, 24kHz audio, barge-in, UI cards)
 ├── tests/                       # Unit & integration tests (pytest)
 ├── firestore.indexes.json       # Composite Firestore indexes for top-level supplier_quotes
@@ -206,7 +206,7 @@ python scripts/seed_demo_data.py --shop-id shop_demo_01
 
 Optional flags:
 - `--local`: Dry-run against the in-memory store without touching GCP.
-- `--skip-bq`: Seed Firestore collections (`inventory`, `khata`, `invoices`, `vendors`, `supplier_quotes`) without reloading 30 days of BigQuery `sales_daily` rows.
+- `--skip-bq`: Seed Firestore collections (`inventory`, `khata`, `invoices`, `shops`, `supplier_quotes`) without reloading 30 days of BigQuery `sales_daily` rows.
 
 ---
 
