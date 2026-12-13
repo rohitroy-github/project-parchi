@@ -23,6 +23,7 @@ import { TextField } from '../../components/TextField';
 import { formatInr } from '../../format';
 import {
   missingFields,
+  QuoteInventoryError,
   quoteValue,
   savingPerUnit,
   type QuoteDraft,
@@ -87,6 +88,7 @@ export function QuoteEditorSheet({
 
   const current: QuoteDraft = {
     id: draft.id,
+    sku_id: item.trim() === draft.item.trim() ? draft.sku_id : undefined,
     item: item.trim(),
     qty: num(qty),
     unit,
@@ -111,8 +113,16 @@ export function QuoteEditorSheet({
     setError(null);
     try {
       await action();
-    } catch {
-      setError(t('quotes.saveFailed'));
+    } catch (error) {
+      setError(
+        error instanceof QuoteInventoryError
+          ? t(
+              error.reason === 'ambiguous'
+                ? 'quotes.inventoryAmbiguous'
+                : 'quotes.inventoryNotFound',
+            )
+          : t('quotes.saveFailed'),
+      );
     } finally {
       setBusy(null);
     }

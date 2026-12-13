@@ -4,12 +4,14 @@
  * hai"). Shops in the same city see each other's offers and call or WhatsApp
  * the seller.
  *
- * Offers live on the server (resale_quotes) so other shops can see them. Until
- * the backend has those endpoints (docs/resale-quotes-api.md), the shop's own
- * offers are kept on the phone and the nearby list shows labelled samples.
+ * Offers live on the server (resale_quotes) so other shops can see them.
+ * Older backends without these routes fall back to phone storage and labelled
+ * nearby samples.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { InventoryResponse, SKU } from '../api/protocol';
 import { log } from '../log';
+import { matchSku } from './noteEdit';
 
 /** Who is selling: shown on an offer so a buyer can reach them. */
 export interface Seller {
@@ -22,6 +24,7 @@ export interface Seller {
 
 export interface ResaleQuote {
   id: string;
+  sku_id?: string;
   shop_id: string;
   item: string;
   /** How much is on offer. */
@@ -45,6 +48,7 @@ export interface NearbyQuote extends ResaleQuote {
 /** An offer before it's saved (from voice or the form). */
 export interface QuoteDraft {
   id?: string;
+  sku_id?: string;
   item: string;
   qty: number;
   unit: string;
@@ -281,8 +285,53 @@ export function createLocalQuotesApi(
   };
 }
 
-/** The server said the endpoint doesn't exist (yet). */
+/** The server said the endpoint is unavailable. */
 class NotOnServer extends Error {}
+
+export class QuoteInventoryError extends Error {
+  constructor(readonly reason: 'notFound' | 'ambiguous', item: string) {
+    super(
+      reason === 'ambiguous'
+        ? `Multiple inventory items match '${item}'; use the exact inventory name`
+        : `No matching inventory SKU found for '${item}'`,
+    );
+  }
+}
+
+function quoteSku(draft: QuoteDraft, inventory: SKU[]): SKU {
+  const normalize = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const query = normalize(draft.item);
+  const exact = inventory.filter(sku =>
+    [sku.sku_id, sku.name, ...sku.aliases].some(
+      name => normalize(name) === query,
+    ),
+  );
+  // Unlike note matching, a quote must not discard pack sizes such as "5kg".
+  const numbers: string[] = draft.item.match(/\d+(?:\.\d+)?/g) ?? [];
+  const candidates = draft.sku_id
+    ? inventory.filter(sku => sku.sku_id === draft.sku_id)
+    : exact.length > 0
+    ? exact
+    : inventory.filter(
+        sku =>
+          matchSku(draft.item, [sku]) !== null &&
+          [sku.name, ...sku.aliases].some(name => {
+            const sizes: string[] = name.match(/\d+(?:\.\d+)?/g) ?? [];
+            return numbers.every(number => sizes.includes(number));
+          }),
+      );
+  if (candidates.length === 1) return candidates[0];
+  const error = new QuoteInventoryError(
+    candidates.length > 1 ? 'ambiguous' : 'notFound',
+    draft.item,
+  );
+  log.warn('quotes', error.message);
+  throw error;
+}
 
 /** The server didn't answer in time, or there's no network. */
 export class QuotesUnreachable extends Error {}
@@ -291,9 +340,9 @@ export class QuotesUnreachable extends Error {}
 export const QUOTES_TIMEOUT_MS = 8000;
 
 /**
- * Offers on the server (docs/resale-quotes-api.md). While the server doesn't
- * have these endpoints (404/405), everything goes to `fallback` instead, and
- * that's logged once.
+ * Fetch inventory before each save and attach its SKU ID. Only a missing
+ * collection GET on an unproven backend may enable the legacy local fallback;
+ * a rejected write must never look like a locally successful save.
  */
 export function createRestQuotesApi(
   apiUrl: string,
@@ -302,9 +351,9 @@ export function createRestQuotesApi(
   fetchFn: typeof fetch = (...args) => fetch(...args),
   timeoutMs = QUOTES_TIMEOUT_MS,
 ): QuotesApi {
-  const base = `${apiUrl}/api/v1/shops/${encodeURIComponent(
+  const base = `${apiUrl.replace(/\/+$/, '')}/api/v1/shops/${encodeURIComponent(
     shopId,
-  )}/resale-quotes`;
+  )}`;
   let onServer: boolean | null = null; // unknown until the first call
   let warned = false;
 
@@ -336,24 +385,29 @@ export function createRestQuotesApi(
         : error instanceof Error
         ? error.message
         : String(error);
-      log.warn('quotes', `${method} /resale-quotes${path} → ${why}`);
-      throw new QuotesUnreachable(`${method} /resale-quotes${path}: ${why}`);
+      log.warn('quotes', `${method} ${path} → ${why}`);
+      throw new QuotesUnreachable(`${method} ${path}: ${why}`);
     } finally {
       clearTimeout(timer);
     }
-    if (response.status === 404 || response.status === 405) {
-      throw new NotOnServer(`${method} /resale-quotes${path}`);
+    if (
+      method === 'GET' &&
+      path === '/resale-quotes' &&
+      onServer !== true &&
+      (response.status === 404 || response.status === 405)
+    ) {
+      throw new NotOnServer(`${method} ${path} → ${response.status}`);
     }
     if (!response.ok) {
       const reason = (await response.text().catch(() => '')).slice(0, 200);
       log.error(
         'quotes',
-        `${method} /resale-quotes${path} → ${response.status}${
-          reason ? `: ${reason}` : ''
-        }`,
+        `${method} ${path} → ${response.status}${reason ? `: ${reason}` : ''}`,
       );
       throw new Error(
-        `${method} /resale-quotes${path} failed: ${response.status}`,
+        `${method} ${path} failed: ${response.status}${
+          reason ? `: ${reason}` : ''
+        }`,
       );
     }
     return response.status === 204
@@ -361,7 +415,7 @@ export function createRestQuotesApi(
       : ((await response.json()) as T);
   }
 
-  /** Server first; on "no such endpoint", the phone (once known, stays there). */
+  /** Server first; on "no such endpoint", phone storage (once known, stays there). */
   async function either<T>(
     server: () => Promise<T>,
     local: () => Promise<T>,
@@ -377,8 +431,8 @@ export function createRestQuotesApi(
         warned = true;
         log.warn(
           'quotes',
-          `the server has no resale quotes yet (${error.message} → 404): ` +
-            'offers stay on this phone, nearby shows samples',
+          `resale quotes are unavailable on this backend (${error.message}): ` +
+            'using phone storage and nearby samples',
         );
       }
       onServer = false;
@@ -389,32 +443,41 @@ export function createRestQuotesApi(
   return {
     listMine: () =>
       either(
-        async () => (await call<{ quotes: ResaleQuote[] }>('')).quotes,
+        async () =>
+          (await call<{ quotes: ResaleQuote[] }>('/resale-quotes')).quotes,
         () => fallback.listMine(),
       ),
     save: draft =>
       either(
-        () =>
-          draft.id
-            ? call<ResaleQuote>(`/${encodeURIComponent(draft.id)}`, {
-                method: 'PUT',
-                body: JSON.stringify(draft),
-              })
-            : call<ResaleQuote>('', {
-                method: 'POST',
-                body: JSON.stringify(draft),
-              }),
+        async () => {
+          const inventory = await call<InventoryResponse>('/inventory');
+          const sku = quoteSku(draft, inventory.items);
+          return call<ResaleQuote>(
+            draft.id
+              ? `/resale-quotes/${encodeURIComponent(draft.id)}`
+              : '/resale-quotes',
+            {
+              method: draft.id ? 'PUT' : 'POST',
+              body: JSON.stringify({ ...draft, sku_id: sku.sku_id }),
+            },
+          );
+        },
         () => fallback.save(draft),
       ),
     remove: id =>
       either(
-        () => call<void>(`/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        () =>
+          call<void>(`/resale-quotes/${encodeURIComponent(id)}`, {
+            method: 'DELETE',
+          }),
         () => fallback.remove(id),
       ),
     listNearby: () =>
       either(
         async () => ({
-          quotes: (await call<{ quotes: NearbyQuote[] }>('/nearby')).quotes,
+          quotes: (
+            await call<{ quotes: NearbyQuote[] }>('/resale-quotes/nearby')
+          ).quotes,
           sample: false,
         }),
         () => fallback.listNearby(),

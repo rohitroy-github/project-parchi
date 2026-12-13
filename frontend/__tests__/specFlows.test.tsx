@@ -21,7 +21,13 @@ import {
 } from '../src/auth/localAuthService';
 import type { PhotoPicker } from '../src/camera/notePhoto';
 import { setLanguage } from '../src/i18n';
-import type { NearbyQuote, QuotesApi } from '../src/state/quotes';
+import {
+  QuoteInventoryError,
+  type NearbyQuote,
+  type QuoteDraft,
+  type QuotesApi,
+  type ResaleQuote,
+} from '../src/state/quotes';
 
 jest.useFakeTimers();
 
@@ -192,6 +198,56 @@ test('refill with nothing low says the stock is fine and asks nobody', async () 
   expect(sent).toEqual([]);
 });
 
+test('pending balance reads Khata and shows the payable total and account breakdown', async () => {
+  const { sent, spoken, backend } = await signedInApp();
+  await backend.rest.upsertKhataUser({
+    user_name: 'Metro Traders',
+    balance_due_inr: 750.5,
+  });
+  await backend.rest.upsertKhataUser({
+    user_name: 'Sharma Store',
+    party_type: 'shopkeeper',
+    balance_due_inr: 1000,
+  });
+  const listKhata = jest.spyOn(backend.rest, 'listKhataUsers');
+  await type('what is my pending balance?');
+
+  const reply = screen.getByText(/^Aapka recorded pending balance/);
+  expect(reply.props.children).toBe(
+    'Aapka recorded pending balance ₹1,750.50 hai (supplier aur doosri dukaanon ko dena hai).\n' +
+      '• Sharma Store: ₹1,000\n• Metro Traders: ₹750.50',
+  );
+  expect(listKhata).toHaveBeenCalledTimes(1);
+  expect(sent).toEqual([]);
+  expect(spoken.some(text => text.includes('₹1,750.50'))).toBe(true);
+});
+
+test('pending balance with an empty Khata reports zero', async () => {
+  const { backend, sent } = await signedInApp();
+  const listKhata = jest.spyOn(backend.rest, 'listKhataUsers');
+  await type('pending balance');
+  expect(
+    screen.getByText(/^Aapka recorded pending balance ₹0 hai/),
+  ).toBeTruthy();
+  expect(listKhata).toHaveBeenCalledTimes(1);
+  expect(sent).toEqual([]);
+});
+
+test('a failed balance lookup reports failure and a fresh question retries it', async () => {
+  const { backend } = await signedInApp();
+  const listKhata = jest.spyOn(backend.rest, 'listKhataUsers');
+  listKhata.mockRejectedValueOnce(new Error('Network request failed'));
+  await type('pending balance');
+  expect(screen.getByText(/^Pending balance check nahi ho paaya/)).toBeTruthy();
+  expect(screen.queryByText(/^Aapka recorded pending balance/)).toBeNull();
+
+  await type('pending balance');
+  expect(listKhata).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getByText(/^Aapka recorded pending balance ₹0 hai/),
+  ).toBeTruthy();
+});
+
 test('My offers: dictate (typed) → offer; a price above the supplier warns; sold; relist; change; delete', async () => {
   await signedInApp();
   await openQuotes();
@@ -349,4 +405,88 @@ test('Quotes page: a save that fails says so and keeps the form with what was ty
   expect(screen.getByTestId('quote-editor')).toBeTruthy(); // still open
   expect(screen.getByText(/kuch save nahi hua/)).toBeTruthy();
   expect(screen.getByTestId('quote-item').props.value).toBe('atta');
+});
+
+test.each([
+  ['notFound', /Inventory mein ye item nahi mila/],
+  ['ambiguous', /Inventory mein ek se zyada item mile/],
+] as const)(
+  'Quotes page: %s inventory match keeps the editor open with guidance',
+  async (reason, message) => {
+    const api: QuotesApi = {
+      listMine: async () => [],
+      listNearby: async () => ({ quotes: [], sample: false }),
+      remove: async () => {},
+      save: async draft => {
+        throw new QuoteInventoryError(reason, draft.item);
+      },
+    };
+    await signedInApp({ quotesApi: api });
+    await openQuotes();
+    await fireEvent.changeText(
+      screen.getByTestId('quotes-type'),
+      '2 packet atta 250 rupaye',
+    );
+    await fireEvent.press(screen.getByTestId('quotes-type-send'));
+    await flush();
+    await fireEvent.press(screen.getByTestId('quote-save'));
+    await flush();
+    expect(screen.getByTestId('quote-editor')).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.getByTestId('quote-item').props.value).toBe('atta');
+  },
+);
+
+test('Quotes editor keeps the saved SKU for quantity edits but clears it when the item changes', async () => {
+  const offer: ResaleQuote = {
+    id: 'rq_1',
+    sku_id: 'atta_5kg',
+    shop_id: 'shop_a',
+    item: 'Atta',
+    qty: 2,
+    unit: 'packet',
+    price: 250,
+    supplier_price: null,
+    note: '',
+    status: 'active',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  const save = jest.fn(
+    async (draft: QuoteDraft): Promise<ResaleQuote> => ({
+      ...offer,
+      ...draft,
+      id: offer.id,
+    }),
+  );
+  await signedInApp({
+    quotesApi: {
+      listMine: async () => [offer],
+      listNearby: async () => ({ quotes: [], sample: false }),
+      remove: async () => {},
+      save,
+    },
+  });
+  await openQuotes();
+  await fireEvent.press(screen.getByTestId('quote-card-rq_1'));
+  await fireEvent.changeText(screen.getByTestId('quote-qty'), '3');
+  await fireEvent.press(screen.getByTestId('quote-save'));
+  await flush();
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      sku_id: 'atta_5kg',
+      qty: 3,
+    }),
+  );
+
+  await fireEvent.press(screen.getByTestId('quote-card-rq_1'));
+  await fireEvent.changeText(screen.getByTestId('quote-item'), 'Oil');
+  await fireEvent.press(screen.getByTestId('quote-save'));
+  await flush();
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      sku_id: undefined,
+      item: 'Oil',
+    }),
+  );
 });

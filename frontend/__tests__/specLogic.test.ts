@@ -4,12 +4,17 @@
  * offer store and the server client's fallback.
  */
 import type { SKU } from '../src/api/protocol';
-import { asksForRefill, noteAnswer } from '../src/state/chatIntents';
+import {
+  asksForPendingBalance,
+  asksForRefill,
+  noteAnswer,
+} from '../src/state/chatIntents';
 import {
   asksForQuote,
   costPerUnit,
   createLocalQuotesApi,
   createRestQuotesApi,
+  QuoteInventoryError,
   QuotesUnreachable,
   missingFields,
   parseQuoteSpeech,
@@ -55,6 +60,32 @@ test('asksForRefill: refill / stock add-up / maal mangwao; not ordinary question
     '10 kilo cheeni order karo',
   ]) {
     expect([said, asksForRefill(said)]).toEqual([said, false]);
+  }
+});
+
+test('pending balance questions: total payable only, not named accounts or money changes', () => {
+  for (const text of [
+    'pending balance',
+    "What's my pending balance?",
+    'show my outstanding balance',
+    'How much do I owe?',
+    'khata balance',
+    'mera kitna udhaar baki hai',
+    'कितना उधार बाकी है?',
+    'আমার কত টাকা বাকি আছে?',
+  ]) {
+    expect([text, asksForPendingBalance(text)]).toEqual([text, true]);
+  }
+  for (const text of [
+    'Ramesh ka pending balance',
+    'pay my pending balance',
+    'set pending balance to 200',
+    'Ramesh ka 200 udhaar likho',
+    'pending orders',
+    'inventory balance',
+    '',
+  ]) {
+    expect([text, asksForPendingBalance(text)]).toEqual([text, false]);
   }
 });
 
@@ -224,7 +255,7 @@ test('phone offer store: per shop; create, update, sold, delete; samples only wh
   ).toEqual([]);
 });
 
-test('server client: uses the endpoints; falls back to the phone once on 404, warning once', async () => {
+test('server client: saves the inventory SKU; only a missing collection GET enables local fallback', async () => {
   const calls: string[] = [];
   const reply = (status: number, body?: unknown) =>
     ({
@@ -245,6 +276,11 @@ test('server client: uses the endpoints; falls back to the phone once on 404, wa
     fallback,
     (async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? 'GET'} ${url}`);
+      if (url.endsWith('/inventory')) {
+        return reply(200, {
+          items: [sku({ sku_id: 'atta_5kg', name: 'Atta', aliases: ['atta'] })],
+        });
+      }
       if (url.endsWith('/nearby')) return reply(200, { quotes: [] });
       if (init?.method === 'POST') return reply(201, { id: 'rq_1' });
       return reply(200, { quotes: [{ id: 'rq_1' }] });
@@ -263,6 +299,7 @@ test('server client: uses the endpoints; falls back to the phone once on 404, wa
   expect(calls).toEqual([
     'GET https://api.test/api/v1/shops/shop_a/resale-quotes',
     'GET https://api.test/api/v1/shops/shop_a/resale-quotes/nearby',
+    'GET https://api.test/api/v1/shops/shop_a/inventory',
     'POST https://api.test/api/v1/shops/shop_a/resale-quotes',
   ]);
 
@@ -277,6 +314,7 @@ test('server client: uses the endpoints; falls back to the phone once on 404, wa
       return reply(404);
     }) as typeof fetch,
   );
+  expect(await old.listMine()).toEqual([]);
   const saved = await old.save({
     item: 'atta',
     qty: 50,
@@ -288,6 +326,160 @@ test('server client: uses the endpoints; falls back to the phone once on 404, wa
   expect(await old.listMine()).toEqual([saved]);
   expect((await old.listNearby()).sample).toBe(true);
   expect(calls).toHaveLength(1);
+});
+
+describe('server quotes: inventory-backed SKU matching', () => {
+  const draft = {
+    item: 'atta',
+    qty: 2,
+    unit: 'packet',
+    price: 250,
+    supplier_price: null,
+    note: '',
+  };
+  const stock = [
+    sku({
+      sku_id: 'atta_5kg',
+      name: 'Aashirvaad Atta 5kg',
+      aliases: ['atta', 'wheat flour'],
+      unit: 'packet',
+    }),
+    sku({
+      sku_id: 'oil_1l',
+      name: 'Fortune Oil 1L',
+      aliases: ['oil'],
+      unit: 'packet',
+    }),
+  ];
+  const reply = (status: number, body: unknown): Response =>
+    ({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+      text: async () => JSON.stringify(body),
+    } as Response);
+
+  function client(inventory = stock, writeStatus = 201) {
+    const local = createLocalQuotesApi('shop_a', 'Kolkata', {
+      storage: memory(),
+    });
+    const fetch = jest.fn(
+      async (_url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(_url).endsWith('/inventory')) {
+          return reply(200, { items: inventory });
+        }
+        if (init?.method) {
+          return reply(
+            writeStatus,
+            writeStatus >= 400
+              ? { detail: 'Inventory SKU no longer exists' }
+              : { ...JSON.parse(String(init.body)), id: 'rq_1' },
+          );
+        }
+        return reply(200, { quotes: [] });
+      },
+    );
+    return {
+      api: createRestQuotesApi('https://api.test/', 'shop_a', local, fetch),
+      fetch,
+      local,
+    };
+  }
+
+  test('fetches fresh inventory for creates and edits, resolving names, aliases and SKU IDs', async () => {
+    const { api, fetch } = client();
+    for (const item of [
+      'atta',
+      'WHEAT FLOUR',
+      'Aashirvaad Atta 5kg',
+      'atta_5kg',
+    ]) {
+      const saved = await api.save({ ...draft, item });
+      expect(saved.sku_id).toBe('atta_5kg');
+    }
+    await api.save({ ...draft, id: 'rq_1', item: 'oil' });
+    const calls = fetch.mock.calls;
+    expect(
+      calls.filter(([url]) => String(url).endsWith('/inventory')),
+    ).toHaveLength(5);
+    const write = calls[calls.length - 1];
+    expect(write[0]).toBe(
+      'https://api.test/api/v1/shops/shop_a/resale-quotes/rq_1',
+    );
+    expect(write[1]?.method).toBe('PUT');
+    expect(JSON.parse(String(write[1]?.body))).toMatchObject({
+      sku_id: 'oil_1l',
+      item: 'oil',
+      qty: 2,
+      unit: 'packet',
+      price: 250,
+    });
+  });
+
+  test('uses a previously selected SKU ID only if it still exists in inventory', async () => {
+    const { api, fetch } = client();
+    await api.save({ ...draft, id: 'rq_1', sku_id: 'atta_5kg' });
+    await expect(
+      api.save({ ...draft, id: 'rq_1', sku_id: 'deleted_sku' }),
+    ).rejects.toBeInstanceOf(QuoteInventoryError);
+    expect(fetch.mock.calls.filter(([, init]) => init?.method)).toHaveLength(1);
+  });
+
+  test('unknown or ambiguous names never submit a write or save locally', async () => {
+    const { api, fetch, local } = client([
+      ...stock,
+      sku({
+        sku_id: 'atta_10kg',
+        name: 'Aashirvaad Atta 10kg',
+        aliases: ['atta'],
+      }),
+    ]);
+    await expect(api.save({ ...draft, item: 'maida' })).rejects.toMatchObject({
+      reason: 'notFound',
+    });
+    await expect(api.save(draft)).rejects.toMatchObject({
+      reason: 'ambiguous',
+    });
+    expect(fetch.mock.calls.every(([, init]) => !init?.method)).toBe(true);
+    expect(await local.listMine()).toEqual([]);
+    // Pack size in a full inventory name disambiguates the same-brand items.
+    expect(
+      (await api.save({ ...draft, item: 'Aashirvaad Atta 10kg' })).sku_id,
+    ).toBe('atta_10kg');
+  });
+
+  test('partial names preserve pack sizes instead of silently choosing a different pack', async () => {
+    const { api, fetch } = client();
+    await expect(
+      api.save({ ...draft, item: 'atta 10kg' }),
+    ).rejects.toMatchObject({
+      reason: 'notFound',
+    });
+    expect(fetch.mock.calls).toHaveLength(1);
+  });
+
+  test('a rejected write keeps its server reason and never switches to local samples', async () => {
+    const { api, fetch, local } = client(stock, 404);
+    await expect(api.save(draft)).rejects.toThrow(
+      'Inventory SKU no longer exists',
+    );
+    expect(await local.listMine()).toEqual([]);
+    expect(await api.listNearby()).toEqual({ quotes: [], sample: false });
+    expect(fetch.mock.calls).toHaveLength(3);
+  });
+
+  test('a failed inventory lookup cannot be mistaken for an unavailable quotes endpoint', async () => {
+    const local = createLocalQuotesApi('shop_a', 'Kolkata', {
+      storage: memory(),
+    });
+    const fetch = jest.fn(async () =>
+      reply(404, { detail: 'Inventory not found' }),
+    );
+    const api = createRestQuotesApi('https://api.test', 'shop_a', local, fetch);
+    await expect(api.save(draft)).rejects.toThrow('Inventory not found');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await local.listMine()).toEqual([]);
+  });
 });
 
 test('costPerUnit: what you pay per unit of an offer, converting packets and grams; null if it does not convert', () => {

@@ -5,6 +5,7 @@
  *   card's buttons, so the shopkeeper can answer the prompt by voice.
  * - asksForRefill: "stock refill karo", "maal mangwao" → the app picks the
  *   items running low and asks the agent for the cheapest suppliers.
+ * - asksForPendingBalance: read the shop's total payable from Khata.
  */
 
 const clean = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -31,4 +32,15 @@ const REFILL =
 /** "Stock refill karo", "maal mangwao", "restock": order what's running low. */
 export function asksForRefill(text: string): boolean {
   return REFILL.test(clean(text));
+}
+
+const BALANCE_QUESTION =
+  /^(?:(?:please|show|check|tell|me|my|the|what|is|what's|whats|total|current|pending|outstanding|khata|payable)\s+)*(?:balance|dues|payables)(?:\s+(?:please|pending|outstanding))?$|^how much (?:do i owe|is (?:pending|outstanding))$|^(?:(?:mera|mere|mujhe|kul|total|khata|ka|mein|kitna|kitne|udhaar|udhar|baki|baaki|hai|hain|batao|dikhao)\s*)+$|^(?:(?:मेरा|मेरे|मुझे|कुल|खाता|खाते|का|में|कितना|उधार|बाकी|बकाया|है|हैं|बताओ|दिखाओ)\s*)+$|^(?:(?:আমার|মোট|কত|টাকা|ধার|বাকি|বকেয়া|আছে|বলো|দেখাও)\s*)+$/;
+const BALANCE_SUBJECT =
+  /\b(balance|dues|payables|owe|pending|outstanding|udhaar|udhar|baki|baaki)\b|उधार|बाकी|बकाया|ধার|বাকি|বকেয়া/;
+
+/** Total payable questions only; named accounts and money writes stay with the agent. */
+export function asksForPendingBalance(text: string): boolean {
+  const said = clean(text).replace(/[?!.।]+$/u, '').trim();
+  return BALANCE_SUBJECT.test(said) && BALANCE_QUESTION.test(said);
 }

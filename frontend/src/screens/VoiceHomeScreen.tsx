@@ -72,9 +72,13 @@ import {
 import { createSpeaker, type Speaker } from '../voice/speaker';
 import { log } from '../log';
 import { asksForInventory } from '../state/inventoryQuestion';
-import { asksForRefill, noteAnswer } from '../state/chatIntents';
+import {
+  asksForPendingBalance,
+  asksForRefill,
+  noteAnswer,
+} from '../state/chatIntents';
 import { refillPlan } from '../state/refill';
-import { formatQty } from '../format';
+import { formatInr, formatQty } from '../format';
 
 type Props = {
   /** Tests inject fakes; the app uses the phone's recognizer and voice. */
@@ -333,6 +337,29 @@ export function VoiceHomeScreen({
     );
   };
 
+  const showPendingBalance = async () => {
+    try {
+      const result = await backend.rest.listKhataUsers();
+      const due = result.users
+        .filter(user => user.balance_due_inr > 0)
+        .sort((a, b) => b.balance_due_inr - a.balance_due_inr);
+      actions.addReply(
+        [
+          t('balance.total', { amount: formatInr(result.total_payable_inr) }),
+          ...due.map(user =>
+            t('balance.line', {
+              name: user.user_name,
+              amount: formatInr(user.balance_due_inr),
+            }),
+          ),
+        ].join('\n'),
+      );
+    } catch (error) {
+      log.error('chat', 'could not load pending balance', error);
+      actions.addReply(t('balance.failed'));
+    }
+  };
+
   /**
    * Things the app answers itself instead of the agent. `shown`: the message is
    * already in the chat (live voice); otherwise it's added. True = handled.
@@ -355,6 +382,11 @@ export function VoiceHomeScreen({
       void startRefill();
       return true;
     }
+    if (asksForPendingBalance(text)) {
+      show();
+      void showPendingBalance();
+      return true;
+    }
     return false;
   };
   useEffect(() => {
@@ -362,7 +394,7 @@ export function VoiceHomeScreen({
   });
 
   // Live voice: what was said went to the agent already; the app still acts on
-  // the things it handles (list prompt answers, refill).
+  // the things it handles (list prompt answers, refill, pending balance).
   const lastUser = [...state.bubbles]
     .reverse()
     .find(b => b.role === 'user' && b.final && !b.image && !b.restored);

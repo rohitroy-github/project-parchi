@@ -1,9 +1,8 @@
 /**
  * Resale quotes for the Quotes page and the chat: the shop's own surplus
- * offers, and offers from other shops in the same city. On the server when it
- * has the endpoints; until then the shop's offers stay on the phone and the
- * nearby list shows labelled samples (see quotes.ts). An api can be injected
- * for tests.
+ * offers, and offers from other shops in the same city. Offers use the backend
+ * when available; older backends fall back to phone storage and labelled
+ * samples (see quotes.ts). An api can be injected for tests.
  */
 import React, {
   createContext,

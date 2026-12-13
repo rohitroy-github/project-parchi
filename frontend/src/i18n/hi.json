@@ -242,6 +242,11 @@
   "chat": {
     "openInventory": "पूरी इन्वेंटरी देखो"
   },
+  "balance": {
+    "total": "आपका दर्ज बकाया {{amount}} है (सप्लायर और दूसरी दुकानों को देना है)।",
+    "line": "• {{name}}: {{amount}}",
+    "failed": "बकाया चेक नहीं हो पाया। फिर से कोशिश कीजिए।"
+  },
   "refill": {
     "low": "कम स्टॉक ({{count}}):",
     "line": "• {{name}}: {{now}} बचा → {{order}} मंगवाना है",
@@ -251,6 +256,8 @@
     "ask": "Refill order: in cheezon ke liye saare supplier quotes compare karo, sabse sasta total chuno, order draft banao aur batao sabse sasta supplier kaun hai: {{list}}"
   },
   "quotes": {
+    "inventoryNotFound": "इन्वेंटरी में यह सामान नहीं मिला। इन्वेंटरी वाला नाम लिखिए या पहले सामान इन्वेंटरी में जोड़िए।",
+    "inventoryAmbiguous": "इन्वेंटरी में एक से ज़्यादा सामान मिले। पैक साइज़ के साथ पूरा नाम लिखिए।",
     "title": "कोटेशन",
     "subtitle": "{{city}} की दुकानों को बचा माल बेचो",
     "tabSell": "मेरे ऑफ़र ({{count}})",

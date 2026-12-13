@@ -13,6 +13,7 @@ import {
   type Backend,
   type ConnectionStatus,
 } from '../src/api/transport';
+import { createMockBackend } from '../src/api/mock/mockBackend';
 import type { ConfirmedOrder, ServerMessage, SKU } from '../src/api/protocol';
 import { reconnectDelayMs, createWsTransport } from '../src/api/wsTransport';
 import {
@@ -179,6 +180,7 @@ function fakeLiveBackend(stock: { items: SKU[]; orders?: ConfirmedOrder[] }) {
       onStatus: status.on,
     },
     rest: {
+      ...createMockBackend().rest,
       health: async () => ({
         status: 'ok',
         live_model: 'live',
@@ -351,6 +353,36 @@ test('live voice: mic streams PCM, Gemini audio plays, barge-in flushes, no phon
   // Tap again: mic closes.
   await fireEvent.press(screen.getByTestId('mic-button'));
   expect(audio.micOpen()).toBe(false);
+});
+
+test('live voice: pending balance transcript reads Khata and speaks the recorded payable', async () => {
+  const live = fakeLiveBackend({ items: [] });
+  await live.backend.rest.upsertKhataUser({
+    user_name: 'Metro Traders',
+    balance_due_inr: 1250,
+  });
+  const listKhata = jest.spyOn(live.backend.rest, 'listKhataUsers');
+  const spoken: string[] = [];
+  await render(
+    <App
+      authService={memoryAuth()}
+      backend={live.backend}
+      audio={fakeAudio()}
+      speaker={{ speak: text => spoken.push(text), stop: () => {} }}
+    />,
+  );
+  await flush();
+  await signUp();
+  await live.server({
+    type: 'transcript',
+    role: 'user',
+    text: 'What is my pending balance?',
+    is_final: true,
+  });
+  await flush();
+  expect(listKhata).toHaveBeenCalledTimes(1);
+  expect(screen.getByText(/^Aapka recorded pending balance ₹1,250 hai/)).toBeTruthy();
+  expect(spoken.some(text => text.includes('₹1,250'))).toBe(true);
 });
 
 test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATED', async () => {

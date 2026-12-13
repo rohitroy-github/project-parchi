@@ -242,6 +242,11 @@
   "chat": {
     "openInventory": "See full inventory"
   },
+  "balance": {
+    "total": "Your recorded pending balance is {{amount}} (owed to suppliers and other shops).",
+    "line": "• {{name}}: {{amount}}",
+    "failed": "Couldn't check your pending balance. Please try again."
+  },
   "refill": {
     "low": "Running low ({{count}}):",
     "line": "• {{name}}: {{now}} left → order {{order}}",
@@ -251,6 +256,8 @@
     "ask": "Refill order: compare all supplier quotes for these items, pick the cheapest total, stage the order and tell me which supplier is cheapest: {{list}}"
   },
   "quotes": {
+    "inventoryNotFound": "No matching item in your inventory. Use its inventory name or add it to inventory first.",
+    "inventoryAmbiguous": "More than one inventory item matches. Enter the exact inventory name, including the pack size.",
     "title": "Quotes",
     "subtitle": "Sell surplus to shops in {{city}}",
     "tabSell": "My offers ({{count}})",

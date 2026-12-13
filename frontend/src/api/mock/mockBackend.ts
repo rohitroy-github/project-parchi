@@ -5,12 +5,21 @@
  */
 import type {
   ConfirmedOrder,
+  KhataEntry,
+  KhataEntryCreateRequest,
+  KhataEntryResponse,
+  KhataUser,
+  KhataUserUpsertRequest,
   OrderCancelResponse,
   OrderConfirmResponse,
   OrderDraft,
+  OrderReceiveResponse,
+  OrderStageRequest,
   ServerMessage,
   SKU,
   SkuUnit,
+  ShopMetadata,
+  SupplierQuote,
 } from '../protocol';
 import {
   createEmitter,
@@ -93,6 +102,9 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   let draft: OrderDraft | null = null;
   const confirmed = new Map<string, ConfirmedOrder[]>();
   let billCount = 0;
+  let khataCounter = 0;
+  let khataUsers: KhataUser[] = [];
+  const khataEntries = new Map<string, KhataEntry[]>();
   // The demo note's stocked lines; each note is added to stock once.
   const NOTE_STOCK: [skuId: string, qty: number][] = [
     ['atta_5kg', 2],
@@ -101,6 +113,37 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
   const stockedNotes = new Set<string>();
 
   const emit = (message: ServerMessage) => messages.emit(message);
+
+  function mockShop(
+    shopId: string,
+    details: {
+      shopkeeper_name?: string;
+      shop_name?: string;
+      phone?: string;
+      email?: string;
+      city?: string;
+      owner_uid?: string | null;
+    } = {},
+  ): ShopMetadata {
+    const city = details.city ?? 'Kolkata';
+    return {
+      shop_id: shopId,
+      owner_uid: details.owner_uid ?? 'mock_owner',
+      shopkeeper_name: details.shopkeeper_name ?? 'Demo Shopkeeper',
+      shop_name: details.shop_name ?? 'Demo Kirana',
+      phone: details.phone ?? '',
+      email: details.email ?? '',
+      gst_no: null,
+      city,
+      normalized_city: city.trim().toLowerCase(),
+      latitude: null,
+      longitude: null,
+      geopoint: null,
+      geohash: null,
+      preferred_language: 'hinglish',
+      created_at: new Date().toISOString(),
+    };
+  }
 
   /** Run steps one after another; each delay counts from the previous step. */
   function schedule(steps: Step[]) {
@@ -448,7 +491,8 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
       },
       createSku: async body => {
         const row = {
-          sku_id: body.sku_id || `sku_${stock.length + 1}_${Date.now().toString(36)}`,
+          sku_id:
+            body.sku_id || `sku_${stock.length + 1}_${Date.now().toString(36)}`,
           name: body.name,
           current_qty: body.current_qty ?? 0,
           unit: body.unit ?? 'packet',
@@ -472,6 +516,154 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
           .flat()
           .sort((a, b) => b.created_at.localeCompare(a.created_at));
         return { shop_id: SHOP_ID, orders, total_count: orders.length };
+      },
+      listSalesOrders: async () => ({
+        shop_id: SHOP_ID,
+        orders: [],
+        total_count: 0,
+      }),
+      stageOrder: async (_request: OrderStageRequest) => {
+        throw new Error('ORDER_STAGE_UNAVAILABLE_IN_MOCK');
+      },
+      receiveOrder: async orderId => {
+        for (const [draftId, orders] of confirmed) {
+          const index = orders.findIndex(order => order.order_id === orderId);
+          if (index < 0) continue;
+          const order = orders[index];
+          if (order.received) {
+            return { order, already_received: true, updated_skus: [] };
+          }
+          const received = {
+            ...order,
+            received: true,
+            received_at: new Date().toISOString(),
+          };
+          confirmed.set(
+            draftId,
+            orders.map((item, i) => (i === index ? received : item)),
+          );
+          const updatedSkus: string[] = [];
+          received.items.forEach(item => {
+            const row = stock.find(
+              candidate => candidate.sku_id === item.sku_id,
+            );
+            if (!row) return;
+            row.current_qty += item.qty;
+            updatedSkus.push(row.sku_id);
+          });
+          return {
+            order: received,
+            already_received: false,
+            updated_skus: updatedSkus,
+          };
+        }
+        throw new Error('ORDER_NOT_FOUND');
+      },
+      listShops: async () => ({ shops: [], total_count: 0 }),
+      createShop: async request => ({
+        shop: mockShop(
+          request.shop_id ?? `shop_mock_${Date.now().toString(36)}`,
+          request,
+        ),
+        seeded_skus: 0,
+      }),
+      getShop: async requestedShopId => {
+        if (requestedShopId !== SHOP_ID) throw new Error('SHOP_NOT_FOUND');
+        return { shop: mockShop(SHOP_ID), seeded_skus: stock.length };
+      },
+      listKhataUsers: async partyType => {
+        const users = partyType
+          ? khataUsers.filter(user => user.party_type === partyType)
+          : khataUsers;
+        return {
+          shop_id: SHOP_ID,
+          users,
+          total_count: users.length,
+          total_payable_inr: users.reduce(
+            (total, user) => total + user.balance_due_inr,
+            0,
+          ),
+        };
+      },
+      upsertKhataUser: async request => {
+        const userId = request.user_id || `khata_mock_${++khataCounter}`;
+        const existing = khataUsers.find(user => user.user_id === userId);
+        const user: KhataUser = {
+          user_id: userId,
+          user_name: request.user_name,
+          aliases: request.aliases ?? [],
+          phone: request.phone ?? '',
+          party_type: request.party_type ?? 'supplier',
+          shop_id: request.shop_id ?? null,
+          balance_due_inr: request.balance_due_inr ?? 0,
+          updated_at: new Date().toISOString(),
+        };
+        khataUsers = existing
+          ? khataUsers.map(value => (value.user_id === userId ? user : value))
+          : [...khataUsers, user];
+        return user;
+      },
+      getKhataUser: async userId => {
+        const user = khataUsers.find(item => item.user_id === userId);
+        if (!user) throw new Error('KHATA_USER_NOT_FOUND');
+        return user;
+      },
+      deleteKhataUser: async userId => {
+        const next = khataUsers.filter(user => user.user_id !== userId);
+        if (next.length === khataUsers.length) {
+          throw new Error('KHATA_USER_NOT_FOUND');
+        }
+        khataUsers = next;
+        khataEntries.delete(userId);
+      },
+      listKhataEntries: async userId => {
+        if (!khataUsers.some(user => user.user_id === userId)) {
+          throw new Error('KHATA_USER_NOT_FOUND');
+        }
+        const entries = khataEntries.get(userId) ?? [];
+        return {
+          shop_id: SHOP_ID,
+          user_id: userId,
+          entries,
+          total_count: entries.length,
+        };
+      },
+      createKhataEntry: async (
+        userId: string,
+        request: KhataEntryCreateRequest,
+      ): Promise<KhataEntryResponse> => {
+        const user = khataUsers.find(item => item.user_id === userId);
+        if (!user) throw new Error('KHATA_USER_NOT_FOUND');
+        const entry: KhataEntry = {
+          entry_id: `entry_mock_${++khataCounter}`,
+          user_id: userId,
+          amount_inr: request.amount_inr,
+          entry_type: request.entry_type,
+          note: request.note ?? '',
+          created_at: new Date().toISOString(),
+        };
+        const balanceDelta =
+          request.entry_type === 'credit'
+            ? request.amount_inr
+            : -request.amount_inr;
+        const updatedUser = {
+          ...user,
+          balance_due_inr: user.balance_due_inr + balanceDelta,
+          updated_at: entry.created_at,
+        };
+        khataUsers = khataUsers.map(item =>
+          item.user_id === userId ? updatedUser : item,
+        );
+        khataEntries.set(userId, [entry, ...(khataEntries.get(userId) ?? [])]);
+        return { shop_id: SHOP_ID, user: updatedUser, entry };
+      },
+      listSupplierQuotes: async () => ({ quotes: [], total_count: 0 }),
+      listNearestSupplierQuotes: async () => ({
+        quotes: [],
+        total_count: 0,
+      }),
+      getSupplierQuote: async (quoteId: string): Promise<SupplierQuote> => {
+        throw new Error(`SUPPLIER_QUOTE_NOT_FOUND: ${quoteId}`);
       },
       // No OCR offline: every photo "says" the same short list.
       readNote: async () => {
@@ -508,7 +700,12 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
         await new Promise(resolve => setTimeout(resolve, stepMs));
         if (noteId !== 'note_demo1') throw new Error('NOTE_NOT_FOUND');
         if (stockedNotes.has(noteId)) {
-          return { note_id: noteId, already_added: true, items: [], skipped: [] };
+          return {
+            note_id: noteId,
+            already_added: true,
+            items: [],
+            skipped: [],
+          };
         }
         stockedNotes.add(noteId);
         const items = NOTE_STOCK.flatMap(([skuId, qty]) => {
@@ -527,7 +724,12 @@ export function createMockBackend(options: MockBackendOptions = {}): Backend {
             },
           ];
         });
-        return { note_id: noteId, already_added: false, items, skipped: ['maida'] };
+        return {
+          note_id: noteId,
+          already_added: false,
+          items,
+          skipped: ['maida'],
+        };
       },
       // Demo bill: Gupta Traders delivered cheeni and mustard oil (added to
       // stock straight away, like the backend), plus a line the shop doesn't keep.

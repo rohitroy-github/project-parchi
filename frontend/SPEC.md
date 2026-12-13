@@ -489,7 +489,7 @@ Security rules in `docs/firestore.rules`: a signed-in user can read and write on
 
 ### 11.3 Data source per screen
 
-Existing REST paths are under `/api/v1/shops/{shop_id}`. **Gap** = not in the backend yet; served by the mock (`src/api/mock/`) until Rohit adds it. The `RestApi` interface gets one method per row, so switching from mock to live needs no screen changes. "**Exists**" rows were checked against the running server (commit `437d9a1`) on 5 Dec.
+REST paths are under `/api/v1/shops/{shop_id}`. API availability and screen coverage are separate: `RestApi` exposes the shop, Khata, order, and supplier-quote endpoints listed below, while the corresponding screens may still be unimplemented.
 
 Backend error shape: non-2xx responses carry `{"detail": "…"}` (English, for logs only). The REST client turns status codes into an `ApiError` kind (`not_found`, `conflict`, `bad_input`, `network`, `server`) that screens map to translated messages.
 
@@ -501,12 +501,15 @@ Backend error shape: non-2xx responses carry `{"detail": "…"}` (English, for l
 | Maal list | items with stock and threshold | `GET /inventory` | **Exists** |
 | Item detail | last price/supplier, 7-day sales | `GET /inventory/{sku}` | Gap |
 | Maal aaya | stock-in log | `POST /inventory/{sku}/stock-in` | Gap |
-| Khata list / detail | customers, balances, entries | `GET /khata`, `GET /khata/{customer_id}` | Gap |
-| Khata entry | add credit / payment | `POST /khata/{customer_id}/entries` | Gap |
+| Khata list / detail | customers, balances, entries | `GET /khata`, `GET /khata/{user_id}`, `GET /khata/{user_id}/entries` | API wired; screen not built |
+| Khata entry | add credit / payment | `POST /khata`, `POST /khata/{user_id}/entries`, `DELETE /khata/{user_id}` | API wired; screen not built |
+| Chat pending balance | total payable and account breakdown | `GET /khata` → `total_payable_inr`, `users[].balance_due_inr` | Connected for total-balance questions; failure shown with no fabricated balance |
 | Yaad dilao | stage + confirm a WhatsApp reminder | staged like an order draft, confirmed through ConfirmSheet | Gap |
 | ConfirmSheet | order draft, confirm, cancel | `ORDER_DRAFT_CREATED`, `POST /orders/{draft_id}/confirm` (body `{confirmation_source}` optional), `/cancel`; 404 / 409 on failure | **Exists** |
-| Order list | order history and status | session inbox (exists) + `GET /orders` | Gap (history) |
-| Maal aa gaya | mark delivered | `POST /orders/{order_id}/delivered` | Gap |
+| Order list | purchase and sales order history | session inbox + `GET /orders`, `GET /sales-orders` | API wired |
+| Order stage / receive | stage a quote-based order; receive stock | `POST /orders/stage`, `POST /orders/{order_id}/receive` | API wired; actions not built |
+| Quotes | manage surplus offers and discover nearby offers | `GET`, `POST`, `PUT`, `DELETE /resale-quotes`; `GET /resale-quotes/nearby`; `/api/v1/supplier-quotes` | API wired |
+| Shop directory | list, create, and fetch shop metadata | `GET`, `POST /api/v1/shops`, `GET /api/v1/shops/{shop_id}` | API wired |
 | Bill scan | photo → items, **stock updated immediately** | `POST /bills/scan` (multipart `file` or JSON `image_b64`) → `{invoice, updated_skus, unmatched_items}`; 400 for an empty or unreadable photo | **Exists** |
 | Scan preview + apply | review before stock changes (DESIGN §5.8) | e.g. `POST /bills/scan?apply=false` + `POST /bills/{invoice_id}/apply` | Gap (asked of Rohit) |
 | Undo | reverse a local log | `POST /undo/{entry_id}` | Gap |

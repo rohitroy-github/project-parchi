@@ -5,9 +5,26 @@ import type {
   NoteReadResponse,
   NoteStockResponse,
   BillScanResponse,
+  CreateShopRequest,
+  KhataEntriesListResponse,
+  KhataEntryCreateRequest,
+  KhataEntryResponse,
+  KhataUser,
+  KhataUserUpsertRequest,
+  KhataUsersListResponse,
+  NearestSupplierQuoteSearchParams,
   OrderCancelResponse,
   OrderConfirmResponse,
+  OrderReceiveResponse,
+  OrderStageRequest,
+  OrderStageResponse,
   OrdersListResponse,
+  ShopResponse,
+  ShopSearchParams,
+  ShopsListResponse,
+  SupplierQuote,
+  SupplierQuoteSearchParams,
+  SupplierQuotesListResponse,
   ServerMessage,
   SKU,
   SKUCreateRequest,
@@ -31,7 +48,7 @@ export interface VoiceTransport {
   onStatus(listener: (status: ConnectionStatus) => void): () => void;
 }
 
-/** REST endpoints under /api/v1/shops/{shop_id}. */
+/** REST endpoints for shop-scoped and cross-shop backend resources. */
 export interface RestApi {
   health(): Promise<HealthResponse>;
   getAlerts(): Promise<AlertsResponse>;
@@ -40,6 +57,30 @@ export interface RestApi {
   updateSku(skuId: string, changes: SKUUpdateRequest): Promise<SKU>;
   deleteSku(skuId: string): Promise<void>;
   listOrders(): Promise<OrdersListResponse>;
+  listSalesOrders(): Promise<OrdersListResponse>;
+  stageOrder(request: OrderStageRequest): Promise<OrderStageResponse>;
+  receiveOrder(orderId: string): Promise<OrderReceiveResponse>;
+  listShops(params?: ShopSearchParams): Promise<ShopsListResponse>;
+  createShop(request: CreateShopRequest): Promise<ShopResponse>;
+  getShop(shopId: string): Promise<ShopResponse>;
+  listKhataUsers(
+    partyType?: KhataUser['party_type'],
+  ): Promise<KhataUsersListResponse>;
+  upsertKhataUser(request: KhataUserUpsertRequest): Promise<KhataUser>;
+  getKhataUser(userId: string): Promise<KhataUser>;
+  deleteKhataUser(userId: string): Promise<void>;
+  listKhataEntries(userId: string): Promise<KhataEntriesListResponse>;
+  createKhataEntry(
+    userId: string,
+    request: KhataEntryCreateRequest,
+  ): Promise<KhataEntryResponse>;
+  listSupplierQuotes(
+    params?: SupplierQuoteSearchParams,
+  ): Promise<SupplierQuotesListResponse>;
+  listNearestSupplierQuotes(
+    params: NearestSupplierQuoteSearchParams,
+  ): Promise<SupplierQuotesListResponse>;
+  getSupplierQuote(quoteId: string): Promise<SupplierQuote>;
   /** Read a photo of a handwritten list; nothing in the shop changes. */
   readNote(photo: {
     base64: string;

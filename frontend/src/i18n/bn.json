@@ -242,6 +242,11 @@
   "chat": {
     "openInventory": "পুরো ইনভেন্টরি দেখুন"
   },
+  "balance": {
+    "total": "আপনার নথিভুক্ত বকেয়া {{amount}} (সাপ্লায়ার ও অন্য দোকানকে দিতে হবে)।",
+    "line": "• {{name}}: {{amount}}",
+    "failed": "বকেয়া দেখা গেল না। আবার চেষ্টা করুন।"
+  },
   "refill": {
     "low": "স্টক কম ({{count}}):",
     "line": "• {{name}}: {{now}} আছে → {{order}} আনাতে হবে",
@@ -251,6 +256,8 @@
     "ask": "Refill order: compare all supplier quotes for these items, pick the cheapest total, stage the order and tell me which supplier is cheapest: {{list}}"
   },
   "quotes": {
+    "inventoryNotFound": "ইনভেন্টরিতে এই জিনিসটি পাওয়া যায়নি। ইনভেন্টরির নাম লিখুন অথবা আগে জিনিসটি ইনভেন্টরিতে যোগ করুন।",
+    "inventoryAmbiguous": "ইনভেন্টরিতে একাধিক জিনিস মিলেছে। প্যাকের মাপসহ পুরো নাম লিখুন।",
     "title": "কোটেশন",
     "subtitle": "{{city}}-এর দোকানে বাড়তি মাল বেচুন",
     "tabSell": "আমার অফার ({{count}})",

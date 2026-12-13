@@ -242,6 +242,11 @@
   "chat": {
     "openInventory": "Poori inventory dekho"
   },
+  "balance": {
+    "total": "Aapka recorded pending balance {{amount}} hai (supplier aur doosri dukaanon ko dena hai).",
+    "line": "• {{name}}: {{amount}}",
+    "failed": "Pending balance check nahi ho paaya. Phir se koshish kariye."
+  },
   "refill": {
     "low": "Kam stock ({{count}}):",
     "line": "• {{name}}: {{now}} bacha → {{order}} mangwana hai",
@@ -251,6 +256,8 @@
     "ask": "Refill order: in cheezon ke liye saare supplier quotes compare karo, sabse sasta total chuno, order draft banao aur batao sabse sasta supplier kaun hai: {{list}}"
   },
   "quotes": {
+    "inventoryNotFound": "Inventory mein ye item nahi mila. Inventory wala naam likhiye ya pehle item inventory mein jodiye.",
+    "inventoryAmbiguous": "Inventory mein ek se zyada item mile. Pack size ke saath poora inventory naam likhiye.",
     "title": "Quotes",
     "subtitle": "{{city}} ki dukaanon ko extra maal becho",
     "tabSell": "Mere offer ({{count}})",

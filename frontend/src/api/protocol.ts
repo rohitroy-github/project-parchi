@@ -53,6 +53,8 @@ export interface OrderDraft {
 export interface ConfirmedOrder {
   order_id: string;
   draft_id: string;
+  buyer_shop_id?: string | null;
+  seller_shop_id?: string | null;
   supplier_id: string;
   supplier_name: string;
   items: OrderDraftLineItem[];
@@ -61,7 +63,39 @@ export interface ConfirmedOrder {
   dispatch_channel: string;
   dispatch_status: DispatchStatus;
   external_ref: string;
+  received?: boolean;
+  received_at?: string | null;
   created_at: string;
+}
+
+export interface OrderStageItemInput {
+  sku_id?: string | null;
+  item_query?: string;
+  qty: number;
+  quote_id?: string | null;
+}
+
+export interface OrderStageRequest {
+  items: OrderStageItemInput[];
+  session_id?: string | null;
+}
+
+export interface OrderStageResponse {
+  draft_id: string | null;
+  shop_id: string;
+  status: string;
+  orders: SupplierOrderGroup[];
+  total_inr: number;
+  total_savings_inr: number;
+  expires_at: string | null;
+  unmatched_items: string[];
+  error: string | null;
+}
+
+export interface OrderReceiveResponse {
+  order: ConfirmedOrder;
+  already_received: boolean;
+  updated_skus: string[];
 }
 
 // ---------- Stock ----------
@@ -292,6 +326,190 @@ export interface OrderCancelResponse {
   draft_id: string;
   status: OrderDraftStatus;
   message: string;
+}
+
+// ---------- Shops ----------
+export interface ShopMetadata {
+  shop_id: string;
+  owner_uid: string;
+  shopkeeper_name: string;
+  shop_name: string;
+  phone: string;
+  email: string;
+  gst_no: string | null;
+  city: string;
+  normalized_city: string;
+  latitude: number | null;
+  longitude: number | null;
+  geopoint: { latitude: number; longitude: number } | null;
+  geohash: string | null;
+  preferred_language: 'hinglish' | 'hi' | 'en' | 'bn';
+  created_at: string;
+}
+
+export interface ShopSearchParams {
+  city?: string;
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+}
+
+export interface ShopsListResponse {
+  shops: ShopMetadata[];
+  total_count: number;
+}
+
+export interface CreateShopRequest {
+  shopkeeper_name: string;
+  shop_name: string;
+  phone: string;
+  email: string;
+  gst_no?: string | null;
+  city: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  preferred_language?: 'hinglish' | 'hi' | 'en' | 'bn';
+  owner_uid?: string | null;
+  shop_id?: string | null;
+  seed_starter_inventory?: boolean;
+}
+
+export interface ShopResponse {
+  shop: ShopMetadata;
+  seeded_skus: number;
+}
+
+// ---------- Khata ----------
+export type KhataPartyType = 'supplier' | 'shopkeeper';
+export type KhataEntryType = 'credit' | 'payment';
+
+export interface KhataUser {
+  user_id: string;
+  user_name: string;
+  aliases: string[];
+  phone: string;
+  party_type: KhataPartyType;
+  shop_id: string | null;
+  balance_due_inr: number;
+  updated_at: string;
+}
+
+export interface KhataUserUpsertRequest {
+  user_id?: string | null;
+  user_name: string;
+  aliases?: string[];
+  phone?: string;
+  party_type?: KhataPartyType;
+  shop_id?: string | null;
+  balance_due_inr?: number;
+}
+
+export interface KhataUsersListResponse {
+  shop_id: string;
+  users: KhataUser[];
+  total_count: number;
+  total_payable_inr: number;
+}
+
+export interface KhataEntry {
+  entry_id: string;
+  user_id: string;
+  amount_inr: number;
+  entry_type: KhataEntryType;
+  note: string;
+  created_at: string;
+}
+
+export interface KhataEntriesListResponse {
+  shop_id: string;
+  user_id: string;
+  entries: KhataEntry[];
+  total_count: number;
+}
+
+export interface KhataEntryCreateRequest {
+  amount_inr: number;
+  entry_type: KhataEntryType;
+  note?: string;
+}
+
+export interface KhataEntryResponse {
+  shop_id: string;
+  user: KhataUser;
+  entry: KhataEntry;
+}
+
+// ---------- Cross-shop supplier quotes ----------
+export type SupplierQuoteStatus = 'active' | 'sold' | 'inactive' | 'expired';
+
+export interface QuoteSellerInfo {
+  user_id: string | null;
+  shop_id: string;
+  shop_name: string;
+  shopkeeper_name: string;
+  phone: string;
+  city: string;
+}
+
+export interface SupplierQuote {
+  quote_id: string;
+  id: string;
+  shop_id: string;
+  owner_id: string | null;
+  supplier_id: string;
+  supplier_name: string;
+  source_type: 'shop_resale';
+  article_id: string;
+  sku_id: string;
+  item: string;
+  qty: number;
+  unit: string;
+  price: number;
+  unit_price_inr: number;
+  supplier_price: number | null;
+  note: string;
+  status: SupplierQuoteStatus;
+  city: string;
+  normalized_city: string;
+  latitude: number | null;
+  longitude: number | null;
+  preferred_channel: PreferredChannel;
+  contact_target: string;
+  delivery_eta_days: number;
+  credit_days: number;
+  valid_date: string;
+  seller: QuoteSellerInfo | null;
+  distance_km: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupplierQuoteSearchParams {
+  city?: string;
+  lat?: number;
+  lng?: number;
+  radius_km?: number;
+  status?: SupplierQuoteStatus;
+  article_id?: string;
+  sku_id?: string;
+  exclude_shop_id?: string;
+  min_price?: number;
+  max_price?: number;
+  sort_by?: 'price' | 'distance' | 'updated_at';
+  limit?: number;
+}
+
+export type NearestSupplierQuoteSearchParams = Omit<
+  SupplierQuoteSearchParams,
+  'lat' | 'lng' | 'sort_by' | 'min_price' | 'max_price'
+> & {
+  lat: number;
+  lng: number;
+};
+
+export interface SupplierQuotesListResponse {
+  quotes: SupplierQuote[];
+  total_count: number;
 }
 
 // ---------- Parsing ----------
