@@ -3,8 +3,6 @@
  *
  * - noteAnswer: after a list photo, "stock mein jodo" / "order karo" press the
  *   card's buttons, so the shopkeeper can answer the prompt by voice.
- * - asksForRefill: "stock refill karo", "maal mangwao" → the app picks the
- *   items running low and asks the agent for the cheapest suppliers.
  */
 
 const clean = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -23,12 +21,4 @@ export function noteAnswer(text: string): 'stock' | 'order' | null {
   if (ADD_TO_STOCK.test(said)) return 'stock';
   if (ORDER.test(said)) return 'order';
   return null;
-}
-
-const REFILL =
-  /\b(refill|re-fill|restock|re-stock)\b|\bstock (add[- ]?up|bharo|bhar do|bharna|mangwao|mangao|mangwa do)\b|\badd[- ]?up\b.*\b(stock|inventory)\b|\b(stock|inventory)\b.*\badd[- ]?up\b|\b(maal|saman|samaan) (mangwao|mangao|mangwa do|bharo|bhar do)\b|\bkam (wala|wali|wale) (maal|saman|samaan|stock|cheezein|cheeze) (mangwao|mangao|order karo|bharo)\b|रीफिल|स्टॉक भरो|माल मंगवाओ|রিফিল/;
-
-/** "Stock refill karo", "maal mangwao", "restock": order what's running low. */
-export function asksForRefill(text: string): boolean {
-  return REFILL.test(clean(text));
 }

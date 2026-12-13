@@ -74,9 +74,9 @@
     "profile": "Profile aur settings"
   },
   "chips": {
+    "inventory": "Inventory dikhao",
     "attaQuery": "Atta kitna bacha hai?",
-    "udhaar": "Ramesh ka 200 udhaar likho",
-    "order": "Mishra Traders ko 10 kilo chawal order kar do"
+    "lowStock": "Kaun si cheezein kam hain?"
   },
   "voice": {
     "listening": "Sun raha hoon…",
@@ -93,7 +93,9 @@
     "send": "Bhejo",
     "typeHere": "Yahan likhiye…",
     "mock": "Demo mode",
-    "micUnavailable": "Is phone par bolna abhi band hai, likh kar bhejiye"
+    "micUnavailable": "Is phone par bolna abhi band hai, likh kar bhejiye",
+    "mute": "Awaaz band karo",
+    "unmute": "Awaaz chalu karo"
   },
   "confirm": {
     "orderTitle": "Order pakka karein?",
@@ -108,7 +110,7 @@
     "total": "Kul",
     "rate": "{{price}} / {{unit}}",
     "wasRate": "pehle {{price}}",
-    "cheapest": "Har cheez ka sabse sasta supplier rate chuna"
+    "cheapest": "Har cheez ke liye aas-paas ki sabse sasti dukaan chuni"
   },
   "status": {
     "sent": "Bheja gaya",
@@ -242,14 +244,6 @@
   "chat": {
     "openInventory": "Poori inventory dekho"
   },
-  "refill": {
-    "low": "Kam stock ({{count}}):",
-    "line": "• {{name}}: {{now}} bacha → {{order}} mangwana hai",
-    "finding": "Sabse sasta supplier dhoond raha hoon…",
-    "nothingLow": "Abhi koi cheez kam nahi hai. Stock theek hai ✓",
-    "failed": "Stock check nahi ho paaya. Phir se koshish kariye.",
-    "ask": "Refill order: in cheezon ke liye saare supplier quotes compare karo, sabse sasta total chuno, order draft banao aur batao sabse sasta supplier kaun hai: {{list}}"
-  },
   "quotes": {
     "title": "Quotes",
     "subtitle": "{{city}} ki dukaanon ko extra maal becho",
@@ -303,6 +297,13 @@
     },
     "loading": "Offer aa rahe hain…",
     "loadFailed": "Server se jud nahi paaye. Internet dekhkar phir koshish kijiye.",
-    "saveFailed": "Server se jud nahi paaye, kuch save nahi hua. Phir koshish kijiye."
+    "saveFailed": "Server se jud nahi paaye, kuch save nahi hua. Phir koshish kijiye.",
+    "fromStock": "Aapke stock se: {{name}} · {{qty}} stock mein",
+    "notInStock": "Ye cheez aapke stock mein nahi hai. Pehle Inventory mein jodiye, ya stock wala naam likhiye.",
+    "useStockUnit": "Aapka stock ise {{unit}} mein ginta hai. {{unit}} mein offer karne ke liye dabaiye.",
+    "wrongUnit": "Ise {{unit}} mein offer kijiye, aapka stock isi unit mein hai.",
+    "notEnoughStock": "Offer ke liye sirf {{qty}} bacha hai (baaki pehle se offer mein hai).",
+    "notEnoughStockPlain": "Itna maal stock mein nahi hai.",
+    "rejected": "Server ne ye offer nahi liya. Details dekhkar phir koshish kijiye."
   }
 }

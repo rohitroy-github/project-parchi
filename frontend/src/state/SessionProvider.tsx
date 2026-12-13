@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -8,6 +9,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createBackend, type Backend } from '../api';
 import type {
   NoteItem,
@@ -61,7 +63,13 @@ interface SessionContextValue {
   actions: SessionActions;
   backend: Backend;
   audio: AudioIO;
+  /** Replies aren't read out (the agent's live voice is silenced too). */
+  muted: boolean;
+  setMuted(muted: boolean): void;
 }
+
+/** Mute is a choice for this phone, kept across app restarts. */
+const MUTED_KEY = 'parchi.muted.v1';
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -115,6 +123,32 @@ export function SessionProvider({
     };
   }, [chatShop]);
   // Changes only when a message is finished, not with every streamed word.
+  const [muted, setMutedState] = useState(false);
+  const mutedRef = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(MUTED_KEY)
+      .then(saved => {
+        if (!alive || saved !== '1') return;
+        mutedRef.current = true;
+        setMutedState(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const setMuted = useCallback(
+    (next: boolean) => {
+      mutedRef.current = next;
+      setMutedState(next);
+      if (next) audio.flush(); // stop the agent mid-sentence
+      log.info('voice', next ? 'replies muted' : 'replies unmuted');
+      AsyncStorage.setItem(MUTED_KEY, next ? '1' : '0').catch(() => {});
+    },
+    [audio],
+  );
+
   const savedChat = useMemo(() => chatToSave(state.bubbles), [state.bubbles]);
   useEffect(() => {
     if (chatLoaded) void saveChat(chatShop, savedChat);
@@ -123,7 +157,7 @@ export function SessionProvider({
   useEffect(() => {
     const offMessage = backend.transport.onMessage(message => {
       if (message.type === 'audio_chunk') {
-        audio.play(message.data);
+        if (!mutedRef.current) audio.play(message.data);
         return;
       }
       if (message.type === 'interrupted') {
@@ -279,8 +313,8 @@ export function SessionProvider({
   );
 
   const value = useMemo(
-    () => ({ state, actions, backend, audio }),
-    [state, actions, backend, audio],
+    () => ({ state, actions, backend, audio, muted, setMuted }),
+    [state, actions, backend, audio, muted, setMuted],
   );
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

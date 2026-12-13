@@ -45,6 +45,8 @@ export interface NearbyQuote extends ResaleQuote {
 /** An offer before it's saved (from voice or the form). */
 export interface QuoteDraft {
   id?: string;
+  /** The stock item the offer comes from (the server needs one). */
+  sku_id?: string | null;
   item: string;
   qty: number;
   unit: string;
@@ -73,20 +75,17 @@ export const savingPerUnit = (price: number, compareWith: number | null) =>
   compareWith && compareWith > 0 ? round2(compareWith - price) : 0;
 
 /**
- * What this shop pays its supplier for one unit of an offer, from its stock
- * item: ₹235 for a 5 kg packet → ₹47 per kg. null when the units don't
- * convert (then no comparison is shown rather than a wrong one).
+ * How many of the stock item's units make one unit of an offer: 1 kg of a
+ * 5 kg packet = 0.2 packet; 1 g of a kg item = 0.001. null if they don't convert.
  */
-export function costPerUnit(
-  sku: { unit: string; pack_size: number; last_cost_price: number },
+function stockUnitsPer(
+  sku: { unit: string; pack_size: number },
   unit: string,
 ): number | null {
-  const cost = sku.last_cost_price;
-  if (!(cost > 0)) return null;
   const want = unit.trim().toLowerCase();
   const have = sku.unit.trim().toLowerCase();
   const pack = sku.pack_size > 0 ? sku.pack_size : 1;
-  if (want === have) return cost;
+  if (want === have) return 1;
   const weightOrVolume: Record<string, [string, number]> = {
     kg: ['kg', 1],
     g: ['kg', 0.001],
@@ -95,12 +94,55 @@ export function costPerUnit(
   };
   const w = weightOrVolume[want];
   const h = weightOrVolume[have];
-  if (w && h) return w[0] === h[0] ? round2((cost * w[1]) / h[1]) : null;
-  // Sold by the packet: a 5 kg packet's price → price per kg.
+  if (w && h) return w[0] === h[0] ? w[1] / h[1] : null;
+  // Sold by the packet: a 5 kg packet → 0.2 packet per kg.
   if (w && (have === 'packet' || have === 'piece') && pack > 1) {
-    return round2((cost * w[1]) / pack);
+    return w[1] / pack;
   }
   return null;
+}
+
+/**
+ * What this shop pays its supplier for one unit of an offer, from its stock
+ * item: ₹235 for a 5 kg packet → ₹47 per kg. null when the units don't
+ * convert (then no comparison is shown rather than a wrong one).
+ */
+export function costPerUnit(
+  sku: { unit: string; pack_size: number; last_cost_price: number },
+  unit: string,
+): number | null {
+  if (!(sku.last_cost_price > 0)) return null;
+  const per = stockUnitsPer(sku, unit);
+  return per === null ? null : round2(sku.last_cost_price * per);
+}
+
+/**
+ * An offer put in the stock item's own unit, keeping the total: "50 kg atta at
+ * ₹430/kg" for a 5 kg packet → 10 packet at ₹2,150. The server only takes
+ * offers in the stock item's unit. Units that don't convert stay as said (the
+ * form then asks to change the unit).
+ */
+export function fitToStock(
+  draft: QuoteDraft,
+  sku: { sku_id: string; unit: string; pack_size: number },
+): QuoteDraft {
+  const fitted = { ...draft, sku_id: sku.sku_id };
+  if (!draft.unit || draft.unit.toLowerCase() === sku.unit.toLowerCase()) {
+    return { ...fitted, unit: sku.unit };
+  }
+  // Stock units in one unit said: 1 kg of a 5 kg packet = 0.2 packet.
+  const per = stockUnitsPer(sku, draft.unit);
+  if (!per) return fitted;
+  const round3 = (n: number) => Math.round(n * 1000) / 1000;
+  return {
+    ...fitted,
+    unit: sku.unit,
+    qty: round3(draft.qty * per),
+    price: draft.price > 0 ? round2(draft.price / per) : 0,
+    supplier_price: draft.supplier_price
+      ? round2(draft.supplier_price / per)
+      : null,
+  };
 }
 
 /** What's still needed before an offer can be saved. */
@@ -287,6 +329,65 @@ class NotOnServer extends Error {}
 /** The server didn't answer in time, or there's no network. */
 export class QuotesUnreachable extends Error {}
 
+/** Why the server turned an offer down, in words the app can show. */
+export type RejectReason =
+  | 'not_in_stock'
+  | 'wrong_unit'
+  | 'not_enough_stock'
+  | 'invalid';
+
+/** The server answered but refused (item not in stock, wrong unit, …). */
+export class QuotesRejected extends Error {
+  constructor(
+    readonly reason: RejectReason,
+    readonly detail: string,
+    /** For wrong_unit: the stock item's unit; not_enough_stock: what's free. */
+    readonly hint?: string,
+  ) {
+    super(detail);
+  }
+}
+
+/** Reads the server's refusal ("Unit 'kg' does not match … unit 'packet'"). */
+export function rejectionOf(status: number, detail: string): QuotesRejected {
+  const unit = /unit '([^']+)'\s*$/i.exec(detail)?.[1];
+  if (status === 400 && unit)
+    return new QuotesRejected('wrong_unit', detail, unit);
+  if (status === 409) {
+    const free = /available ([\d.]+)/i.exec(detail)?.[1];
+    return new QuotesRejected('not_enough_stock', detail, free);
+  }
+  if (status === 404 && /sku|inventory/i.test(detail)) {
+    return new QuotesRejected('not_in_stock', detail);
+  }
+  return new QuotesRejected('invalid', detail);
+}
+
+/** What goes to the server for a create or change: only fields it takes. */
+function offerBody(draft: QuoteDraft & { status?: string }) {
+  return {
+    ...(draft.sku_id ? { sku_id: draft.sku_id } : {}),
+    item: draft.item,
+    qty: draft.qty,
+    unit: draft.unit,
+    price: draft.price,
+    supplier_price: draft.supplier_price,
+    note: draft.note,
+    ...(draft.status ? { status: draft.status } : {}),
+  };
+}
+
+/** A server quote → the app's shape (the server calls the id quote_id). */
+function fromServer<T extends ResaleQuote>(raw: T & { quote_id?: string }): T {
+  return {
+    ...raw,
+    id: raw.id ?? raw.quote_id ?? '',
+    supplier_price: raw.supplier_price ?? null,
+    note: raw.note ?? '',
+    status: raw.status === 'sold' ? 'sold' : 'active',
+  };
+}
+
 /** A quotes call gives up after this long rather than leave the screen waiting. */
 export const QUOTES_TIMEOUT_MS = 8000;
 
@@ -341,20 +442,34 @@ export function createRestQuotesApi(
     } finally {
       clearTimeout(timer);
     }
-    if (response.status === 404 || response.status === 405) {
-      throw new NotOnServer(`${method} /resale-quotes${path}`);
-    }
     if (!response.ok) {
-      const reason = (await response.text().catch(() => '')).slice(0, 200);
-      log.error(
+      const text = await response.text().catch(() => '');
+      let detail = text.slice(0, 300);
+      try {
+        const parsed = JSON.parse(text) as { detail?: unknown };
+        if (typeof parsed.detail === 'string') detail = parsed.detail;
+        else if (parsed.detail) detail = JSON.stringify(parsed.detail);
+      } catch {
+        // not JSON: keep the text
+      }
+      // A route the server doesn't have: FastAPI says just "Not Found".
+      // A 404 with its own reason ("No matching inventory SKU …") is a refusal.
+      if (
+        response.status === 405 ||
+        (response.status === 404 && (!detail || detail === 'Not Found'))
+      ) {
+        throw new NotOnServer(`${method} /resale-quotes${path}`);
+      }
+      log.warn(
         'quotes',
-        `${method} /resale-quotes${path} → ${response.status}${
-          reason ? `: ${reason}` : ''
-        }`,
+        `${method} /resale-quotes${path} → ${response.status}: ${detail}`,
       );
-      throw new Error(
-        `${method} /resale-quotes${path} failed: ${response.status}`,
-      );
+      if (response.status >= 500) {
+        throw new Error(
+          `${method} /resale-quotes${path} failed: ${response.status}`,
+        );
+      }
+      throw rejectionOf(response.status, detail);
     }
     return response.status === 204
       ? (undefined as T)
@@ -389,21 +504,24 @@ export function createRestQuotesApi(
   return {
     listMine: () =>
       either(
-        async () => (await call<{ quotes: ResaleQuote[] }>('')).quotes,
+        async () =>
+          (await call<{ quotes: ResaleQuote[] }>('')).quotes.map(fromServer),
         () => fallback.listMine(),
       ),
     save: draft =>
       either(
-        () =>
-          draft.id
-            ? call<ResaleQuote>(`/${encodeURIComponent(draft.id)}`, {
-                method: 'PUT',
-                body: JSON.stringify(draft),
-              })
-            : call<ResaleQuote>('', {
-                method: 'POST',
-                body: JSON.stringify(draft),
-              }),
+        async () =>
+          fromServer(
+            draft.id
+              ? await call<ResaleQuote>(`/${encodeURIComponent(draft.id)}`, {
+                  method: 'PUT',
+                  body: JSON.stringify(offerBody(draft)),
+                })
+              : await call<ResaleQuote>('', {
+                  method: 'POST',
+                  body: JSON.stringify(offerBody(draft)),
+                }),
+          ),
         () => fallback.save(draft),
       ),
     remove: id =>
@@ -414,7 +532,9 @@ export function createRestQuotesApi(
     listNearby: () =>
       either(
         async () => ({
-          quotes: (await call<{ quotes: NearbyQuote[] }>('/nearby')).quotes,
+          quotes: (await call<{ quotes: NearbyQuote[] }>('/nearby')).quotes.map(
+            fromServer,
+          ),
           sample: false,
         }),
         () => fallback.listNearby(),

@@ -72,9 +72,7 @@ import {
 import { createSpeaker, type Speaker } from '../voice/speaker';
 import { log } from '../log';
 import { asksForInventory } from '../state/inventoryQuestion';
-import { asksForRefill, noteAnswer } from '../state/chatIntents';
-import { refillPlan } from '../state/refill';
-import { formatQty } from '../format';
+import { noteAnswer } from '../state/chatIntents';
 
 type Props = {
   /** Tests inject fakes; the app uses the phone's recognizer and voice. */
@@ -88,7 +86,11 @@ type Props = {
   onOpenInventory?: () => void;
 };
 
-const CHIP_KEYS = ['chips.order', 'chips.attaQuery', 'chips.udhaar'] as const;
+const CHIP_KEYS = [
+  'chips.inventory',
+  'chips.attaQuery',
+  'chips.lowStock',
+] as const;
 
 export function VoiceHomeScreen({
   recognizer: injectedRec,
@@ -99,7 +101,7 @@ export function VoiceHomeScreen({
 }: Props) {
   const { t } = useTranslation();
   const auth = useAuth();
-  const { state, actions, backend, audio } = useSession();
+  const { state, actions, backend, audio, muted, setMuted } = useSession();
   // Live backend + working audio: stream the mic to Gemini and play its own voice.
   // Otherwise (mock backend, Expo Go): phone speech-to-text → text_input, phone TTS.
   const liveVoice = backend.mode === 'live' && audio.available;
@@ -295,44 +297,6 @@ export function VoiceHomeScreen({
     setNote(null);
   };
 
-  // ---- "stock refill karo": the items running low → the agent finds the cheapest suppliers ----
-  const startRefill = async () => {
-    let skus;
-    try {
-      skus = (await backend.rest.getInventory()).items;
-    } catch (error) {
-      log.error('stock', 'refill: could not load the stock', error);
-      actions.addReply(t('refill.failed'));
-      return;
-    }
-    const plan = refillPlan(skus);
-    log.info('stock', `refill: ${plan.length} items running low`);
-    if (plan.length === 0) {
-      actions.addReply(t('refill.nothingLow'));
-      return;
-    }
-    actions.addReply(
-      [
-        t('refill.low', { count: plan.length }),
-        ...plan.map(line =>
-          t('refill.line', {
-            name: line.name,
-            now: formatQty(line.current_qty, line.unit),
-            order: formatQty(line.order_qty, line.unit),
-          }),
-        ),
-        t('refill.finding'),
-      ].join('\n'),
-    );
-    actions.askAgent(
-      t('refill.ask', {
-        list: plan
-          .map(line => `${formatQty(line.order_qty, line.unit)} ${line.name}`)
-          .join(', '),
-      }),
-    );
-  };
-
   /**
    * Things the app answers itself instead of the agent. `shown`: the message is
    * already in the chat (live voice); otherwise it's added. True = handled.
@@ -350,11 +314,6 @@ export function VoiceHomeScreen({
         return true;
       }
     }
-    if (asksForRefill(text)) {
-      show();
-      void startRefill();
-      return true;
-    }
     return false;
   };
   useEffect(() => {
@@ -362,7 +321,7 @@ export function VoiceHomeScreen({
   });
 
   // Live voice: what was said went to the agent already; the app still acts on
-  // the things it handles (list prompt answers, refill).
+  // the things it handles (list prompt answers).
   const lastUser = [...state.bubbles]
     .reverse()
     .find(b => b.role === 'user' && b.final && !b.image && !b.restored);
@@ -380,6 +339,7 @@ export function VoiceHomeScreen({
   const last: Bubble | undefined = state.bubbles[state.bubbles.length - 1];
   useEffect(() => {
     if (
+      !muted &&
       (!liveVoice || last?.fromApp) &&
       last &&
       last.role === 'assistant' &&
@@ -393,7 +353,7 @@ export function VoiceHomeScreen({
         rate: profile?.voice_rate ?? 1,
       });
     }
-  }, [last, speaker, profile, liveVoice]);
+  }, [last, speaker, profile, liveVoice, muted]);
 
   useEffect(() => {
     scroll.current?.scrollToEnd({ animated: true });
@@ -511,6 +471,23 @@ export function VoiceHomeScreen({
             ) : null}
           </View>
         </View>
+        <Pressable
+          onPress={() => {
+            if (!muted) speaker.stop();
+            setMuted(!muted);
+          }}
+          accessibilityRole="switch"
+          accessibilityState={{ checked: !muted }}
+          accessibilityLabel={muted ? t('voice.unmute') : t('voice.mute')}
+          style={[styles.iconButton, muted ? styles.mutedButton : null]}
+          testID="mute-toggle"
+        >
+          <Icon
+            name={muted ? 'volume-off' : 'volume-up'}
+            size={20}
+            color={muted ? colors.marigoldDeep : colors.inkSoft}
+          />
+        </Pressable>
         <Pressable
           onPress={() => void auth.signOut()}
           accessibilityRole="button"
@@ -895,6 +872,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  mutedButton: { backgroundColor: colors.warningBg },
 
   // Thread
   thread: { paddingVertical: space.md, flexGrow: 1 },

@@ -2,8 +2,6 @@
  * The spec's chat flows through the real UI (mock backend, Hinglish):
  * - after a list photo is read the app asks "Stock mein jodun ya order karun?"
  *   in the chat (and out loud), and a spoken/typed answer does it;
- * - "stock refill karo" lists what's running low and asks the agent for the
- *   cheapest suppliers; nothing low → says so;
  * - quotes are made on the Quotes page only: in the chat "atta extra hai"
  *   goes to the agent like any other message;
  * - the Quotes page: dictate (typed fallback) → check → offer; mark sold;
@@ -13,6 +11,7 @@
 import React from 'react';
 import { Linking } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../App';
 import { createMockBackend } from '../src/api/mock/mockBackend';
 import {
@@ -150,46 +149,6 @@ test('"order kar do" after a read list orders it; a request with an amount still
   expect(sent).toHaveLength(1);
   expect(sent[0]).not.toBe('order kar do'); // the list, as the order request
   expect(screen.getByText('order kar do')).toBeTruthy();
-});
-
-test('"stock refill karo" lists what is low and asks the agent for the cheapest suppliers', async () => {
-  const { sent } = await signedInApp();
-  await type('stock refill karo');
-  const reply = screen.getByText(/^Kam stock \(3\):/);
-  expect(reply).toHaveTextContent(
-    /• Aashirvaad Atta 5 kg: 6 packet bacha → 10 packet mangwana hai/,
-  );
-  expect(reply).toHaveTextContent(
-    /Amul Taaza Toned Milk 1L: 12 L bacha → 30 L/,
-  );
-  expect(reply).toHaveTextContent(/Fortune Mustard Oil 1L: 7 L bacha → 13 L/);
-  expect(reply).toHaveTextContent(/Sabse sasta supplier dhoond raha hoon…/);
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatch(/sabse sasta total chuno/);
-  expect(sent[0]).toMatch(
-    /10 packet Aashirvaad Atta 5 kg, 30 L Amul Taaza Toned Milk 1L, 13 L Fortune Mustard Oil 1L$/,
-  );
-});
-
-test('refill with nothing low says the stock is fine and asks nobody', async () => {
-  const { sent, backend } = await signedInApp();
-  backend.rest.getInventory = async () => ({
-    shop_id: 'x',
-    total_count: 1,
-    items: [
-      {
-        sku_id: 'a',
-        name: 'Atta',
-        unit: 'kg',
-        current_qty: 50,
-        reorder_threshold: 10,
-        avg_daily_burn: 1,
-      } as never,
-    ],
-  });
-  await type('refill');
-  expect(screen.getByText(/^Abhi koi cheez kam nahi hai/)).toBeTruthy();
-  expect(sent).toEqual([]);
 });
 
 test('My offers: dictate (typed) → offer; a price above the supplier warns; sold; relist; change; delete', async () => {
@@ -349,4 +308,26 @@ test('Quotes page: a save that fails says so and keeps the form with what was ty
   expect(screen.getByTestId('quote-editor')).toBeTruthy(); // still open
   expect(screen.getByText(/kuch save nahi hua/)).toBeTruthy();
   expect(screen.getByTestId('quote-item').props.value).toBe('atta');
+});
+
+test('mute: replies are not read out while muted, the choice is remembered, and unmuting reads again', async () => {
+  const { spoken } = await signedInApp();
+  const toggle = () => screen.getByTestId('mute-toggle');
+  expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
+
+  await fireEvent.press(toggle());
+  await flush();
+  expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
+  expect(await AsyncStorage.getItem('parchi.muted.v1')).toBe('1');
+
+  spoken.length = 0;
+  await scanNote();
+  expect(screen.getByText(/^Parchi mein 3 cheezein mili\./)).toBeTruthy();
+  expect(spoken).toEqual([]);
+
+  await fireEvent.press(toggle());
+  await flush();
+  expect(await AsyncStorage.getItem('parchi.muted.v1')).toBe('0');
+  await type('stock mein jod do');
+  expect(spoken.some(s => s.startsWith('Stock mein jud gaya'))).toBe(true);
 });

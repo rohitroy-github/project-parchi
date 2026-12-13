@@ -40,6 +40,7 @@ import {
   TriangleAlert,
   Truck,
   Volume2,
+  VolumeX,
   X,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -56,6 +57,7 @@ const ICONS = {
   'record-voice-over': Sparkles,
   'visibility-off': EyeOff,
   'volume-up': Volume2,
+  'volume-off': VolumeX,
   camera: Camera,
   check: Check,
   close: X,

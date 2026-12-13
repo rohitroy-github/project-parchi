@@ -20,13 +20,16 @@ import { useTranslation } from 'react-i18next';
 import { BigButton } from '../../components/BigButton';
 import { Icon } from '../../components/Icon';
 import { TextField } from '../../components/TextField';
-import { formatInr } from '../../format';
+import { formatInr, formatQty } from '../../format';
+import type { SKU } from '../../api/protocol';
 import {
   missingFields,
+  QuotesRejected,
   quoteValue,
   savingPerUnit,
   type QuoteDraft,
 } from '../../state/quotes';
+import type { TFunction } from 'i18next';
 import {
   ACCENT,
   colors,
@@ -49,6 +52,25 @@ export const OFFER_UNITS = [
   'bori',
 ] as const;
 
+/** What to tell the shopkeeper when a save or status change fails. */
+export function quoteErrorMessage(t: TFunction, error: unknown): string {
+  if (error instanceof QuotesRejected) {
+    switch (error.reason) {
+      case 'not_in_stock':
+        return t('quotes.notInStock');
+      case 'wrong_unit':
+        return t('quotes.wrongUnit', { unit: error.hint ?? '' });
+      case 'not_enough_stock':
+        return error.hint
+          ? t('quotes.notEnoughStock', { qty: error.hint })
+          : t('quotes.notEnoughStockPlain');
+      default:
+        return t('quotes.rejected');
+    }
+  }
+  return t('quotes.saveFailed');
+}
+
 const asText = (n: number | null) => (n && n > 0 ? String(n) : '');
 const num = (text: string) => {
   const n = Number(text.trim().replace(',', '.'));
@@ -63,6 +85,8 @@ type Props = {
   /** Resolves when saved (the sheet then closes); a rejection shows an error. */
   onSave(draft: QuoteDraft): Promise<void> | void;
   onDelete?(id: string): Promise<void> | void;
+  /** The shop's stock item for an item name, if it has one. */
+  stockFor?: (item: string) => SKU | null;
 };
 
 export function QuoteEditorSheet({
@@ -71,6 +95,7 @@ export function QuoteEditorSheet({
   onClose,
   onSave,
   onDelete,
+  stockFor,
 }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -85,8 +110,13 @@ export function QuoteEditorSheet({
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null);
   const editing = Boolean(draft.id);
 
+  // Offers come out of stock: the server wants the stock item and its unit.
+  const sku = stockFor && item.trim() ? stockFor(item) : null;
+  const unitMismatch = Boolean(sku && sku.unit !== unit);
+
   const current: QuoteDraft = {
     id: draft.id,
+    sku_id: sku ? sku.sku_id : null,
     item: item.trim(),
     qty: num(qty),
     unit,
@@ -102,6 +132,10 @@ export function QuoteEditorSheet({
       setError(t(`quotes.need.${missing[0]}`));
       return;
     }
+    if (sku && unitMismatch) {
+      setError(t('quotes.wrongUnit', { unit: sku.unit }));
+      return;
+    }
     void run('save', () => onSave(current));
   };
 
@@ -111,8 +145,8 @@ export function QuoteEditorSheet({
     setError(null);
     try {
       await action();
-    } catch {
-      setError(t('quotes.saveFailed'));
+    } catch (failure) {
+      setError(quoteErrorMessage(t, failure));
     } finally {
       setBusy(null);
     }
@@ -195,6 +229,22 @@ export function QuoteEditorSheet({
                 }}
                 testID="quote-item"
               />
+              {sku ? (
+                <View style={styles.stockRow} testID="quote-stock">
+                  <Icon name="package" size={16} color={colors.inkMuted} />
+                  <Text style={styles.stockText}>
+                    {t('quotes.fromStock', {
+                      name: sku.name,
+                      qty: formatQty(sku.current_qty, sku.unit),
+                    })}
+                  </Text>
+                </View>
+              ) : stockFor && item.trim() ? (
+                <View style={styles.warn} testID="quote-not-in-stock">
+                  <Icon name="warning" size={16} color={colors.marigoldDeep} />
+                  <Text style={styles.warnText}>{t('quotes.notInStock')}</Text>
+                </View>
+              ) : null}
 
               <View>
                 <Text style={styles.fieldLabel}>{t('quotes.unit')}</Text>
@@ -226,6 +276,26 @@ export function QuoteEditorSheet({
                     </Pressable>
                   ))}
                 </ScrollView>
+                {sku && unitMismatch ? (
+                  <Pressable
+                    onPress={() => {
+                      setUnit(sku.unit);
+                      setError(null);
+                    }}
+                    accessibilityRole="button"
+                    style={[styles.warn, styles.unitFix]}
+                    testID="quote-use-stock-unit"
+                  >
+                    <Icon
+                      name="warning"
+                      size={16}
+                      color={colors.marigoldDeep}
+                    />
+                    <Text style={styles.warnText}>
+                      {t('quotes.useStockUnit', { unit: sku.unit })}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
 
               <View style={styles.row}>
@@ -409,6 +479,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: 6,
   },
+  unitFix: { marginTop: space.sm },
+  stockRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stockText: { flex: 1, fontSize: 13.5, color: colors.inkMuted },
   warnText: { fontSize: 14, fontWeight: '600', color: colors.marigoldDeep },
   totalRow: {
     flexDirection: 'row',

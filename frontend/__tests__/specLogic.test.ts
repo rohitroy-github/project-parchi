@@ -1,22 +1,22 @@
 /**
  * The rules behind the spec flows: which chat messages the app answers itself,
- * how much a refill orders, how a dictated surplus offer is read, the phone's
+ * how a dictated surplus offer is read, the phone's
  * offer store and the server client's fallback.
  */
-import type { SKU } from '../src/api/protocol';
-import { asksForRefill, noteAnswer } from '../src/state/chatIntents';
+import { noteAnswer } from '../src/state/chatIntents';
 import {
   asksForQuote,
   costPerUnit,
   createLocalQuotesApi,
   createRestQuotesApi,
+  fitToStock,
+  QuotesRejected,
   QuotesUnreachable,
   missingFields,
   parseQuoteSpeech,
   quoteValue,
   savingPerUnit,
 } from '../src/state/quotes';
-import { refillPlan } from '../src/state/refill';
 
 test('noteAnswer: short add/order answers; a request with an amount or a long one is not', () => {
   expect(noteAnswer('stock mein jod do')).toBe('stock');
@@ -34,75 +34,6 @@ test('noteAnswer: short add/order answers; a request with an amount or a long on
       'mujhe ye batao ki pichle hafte kaun sa supplier sabse sasta tha aur order kitna gaya',
     ),
   ).toBeNull();
-});
-
-test('asksForRefill: refill / stock add-up / maal mangwao; not ordinary questions', () => {
-  for (const said of [
-    'refill',
-    'Stock refill karo',
-    'stock add-up kar do',
-    'stock addup',
-    'restock karo',
-    'maal mangwao',
-    'kam wala maal mangwao',
-    'स्टॉक भरो',
-  ]) {
-    expect([said, asksForRefill(said)]).toEqual([said, true]);
-  }
-  for (const said of [
-    'atta kitna bacha hai',
-    'inventory mei kya kya hai',
-    '10 kilo cheeni order karo',
-  ]) {
-    expect([said, asksForRefill(said)]).toEqual([said, false]);
-  }
-});
-
-const sku = (over: Partial<SKU>): SKU =>
-  ({
-    sku_id: 'x',
-    name: 'X',
-    unit: 'kg',
-    current_qty: 0,
-    reorder_threshold: 10,
-    avg_daily_burn: 1,
-    ...over,
-  } as SKU);
-
-test('refillPlan: only items at or below reorder level; back to 2× reorder level or a week, whole units', () => {
-  const plan = refillPlan([
-    sku({
-      sku_id: 'b',
-      name: 'Besan',
-      current_qty: 10,
-      reorder_threshold: 10,
-      avg_daily_burn: 1,
-    }),
-    sku({
-      sku_id: 'a',
-      name: 'Atta',
-      current_qty: 3,
-      reorder_threshold: 5,
-      avg_daily_burn: 4.1,
-    }),
-    sku({
-      sku_id: 'c',
-      name: 'Cheeni',
-      current_qty: 11,
-      reorder_threshold: 10,
-    }),
-  ]);
-  expect(plan.map(l => [l.name, l.order_qty])).toEqual([
-    ['Atta', 26], // a week of 4.1/day = 28.7 → 26 more
-    ['Besan', 10], // 2 × 10 = 20 → 10 more
-  ]);
-  expect(refillPlan([sku({ current_qty: 20 })])).toEqual([]);
-  // Already at the target: still orders at least one.
-  expect(
-    refillPlan([
-      sku({ current_qty: 0, reorder_threshold: 0, avg_daily_burn: 0 }),
-    ])[0].order_qty,
-  ).toBe(1);
 });
 
 test('parseQuoteSpeech: your surplus offer — item, quantity, your price, the supplier price', () => {
@@ -247,10 +178,21 @@ test('server client: uses the endpoints; falls back to the phone once on 404, wa
       calls.push(`${init?.method ?? 'GET'} ${url}`);
       if (url.endsWith('/nearby')) return reply(200, { quotes: [] });
       if (init?.method === 'POST') return reply(201, { id: 'rq_1' });
-      return reply(200, { quotes: [{ id: 'rq_1' }] });
+      return reply(200, {
+        quotes: [{ quote_id: 'rq_1', item: 'Salt', status: 'active' }],
+      });
     }) as typeof fetch,
   );
-  expect(await live.listMine()).toEqual([{ id: 'rq_1' }]);
+  expect(await live.listMine()).toEqual([
+    {
+      id: 'rq_1',
+      quote_id: 'rq_1',
+      item: 'Salt',
+      status: 'active',
+      supplier_price: null,
+      note: '',
+    },
+  ]);
   expect(await live.listNearby()).toEqual({ quotes: [], sample: false });
   await live.save({
     item: 'atta',
@@ -352,4 +294,123 @@ test('server client: a server that never answers gives up after the timeout (no 
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('server client: refusals are shown, not mistaken for a missing endpoint; only offer fields are sent', async () => {
+  const fallback = createLocalQuotesApi('shop_a', 'Kolkata', {
+    storage: memory(),
+    samples: true,
+  });
+  const bodies: unknown[] = [];
+  const answers: [number, string][] = [
+    [404, "No matching inventory SKU found for 'kesar' in shop 'shop_a'"],
+    [400, "Unit 'kg' does not match inventory SKU 'sku_atta' unit 'packet'"],
+    [
+      409,
+      "Insufficient inventory for 'sku_atta': requested 20, available 11 (current_qty=11, already_listed=0)",
+    ],
+  ];
+  const api = createRestQuotesApi(
+    'https://api.test',
+    'shop_a',
+    fallback,
+    (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      const [status, detail] = answers.shift()!;
+      return {
+        ok: false,
+        status,
+        text: async () => JSON.stringify({ detail }),
+        json: async () => ({ detail }),
+      } as Response;
+    }) as typeof fetch,
+  );
+  const offer = {
+    id: undefined,
+    sku_id: 'sku_atta',
+    item: 'atta',
+    qty: 20,
+    unit: 'kg',
+    price: 430,
+    supplier_price: 440,
+    note: '',
+  };
+  await expect(api.save(offer)).rejects.toBeInstanceOf(QuotesRejected);
+  answers.unshift([
+    404,
+    "No matching inventory SKU found for 'kesar' in shop 'shop_a'",
+  ]);
+  await expect(api.save(offer)).rejects.toMatchObject({
+    reason: 'not_in_stock',
+  });
+  await expect(api.save(offer)).rejects.toMatchObject({
+    reason: 'wrong_unit',
+    hint: 'packet',
+  });
+  await expect(api.save(offer)).rejects.toMatchObject({
+    reason: 'not_enough_stock',
+    hint: '11',
+  });
+  // Still the server (a refusal isn't "no endpoint"): nothing saved on the phone.
+  expect(await fallback.listMine()).toEqual([]);
+  expect(bodies[0]).toEqual({
+    sku_id: 'sku_atta',
+    item: 'atta',
+    qty: 20,
+    unit: 'kg',
+    price: 430,
+    supplier_price: 440,
+    note: '',
+  });
+});
+
+test('fitToStock: an offer in the stock unit, same total; units that do not convert stay', () => {
+  const packet = { sku_id: 'sku_atta', unit: 'packet', pack_size: 5 };
+  expect(
+    fitToStock(
+      {
+        item: 'atta',
+        qty: 50,
+        unit: 'kg',
+        price: 430,
+        supplier_price: 440,
+        note: '',
+      },
+      packet,
+    ),
+  ).toEqual({
+    item: 'atta',
+    sku_id: 'sku_atta',
+    qty: 10,
+    unit: 'packet',
+    price: 2150,
+    supplier_price: 2200,
+    note: '',
+  });
+  expect(
+    fitToStock(
+      {
+        item: 'cheeni',
+        qty: 500,
+        unit: 'g',
+        price: 0.05,
+        supplier_price: null,
+        note: '',
+      },
+      { sku_id: 'sku_sugar', unit: 'kg', pack_size: 1 },
+    ),
+  ).toMatchObject({ qty: 0.5, unit: 'kg', price: 50 });
+  expect(
+    fitToStock(
+      {
+        item: 'tea',
+        qty: 2,
+        unit: 'kg',
+        price: 500,
+        supplier_price: null,
+        note: '',
+      },
+      { sku_id: 'sku_tea', unit: 'packet', pack_size: 1 },
+    ),
+  ).toMatchObject({ qty: 2, unit: 'kg', sku_id: 'sku_tea' });
 });

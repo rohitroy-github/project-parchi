@@ -74,9 +74,9 @@
     "profile": "Profile and settings"
   },
   "chips": {
+    "inventory": "Show my inventory",
     "attaQuery": "How much atta is left?",
-    "udhaar": "Write 200 udhaar for Ramesh",
-    "order": "Order 10 kilo rice from Mishra Traders"
+    "lowStock": "Which items are running low?"
   },
   "voice": {
     "listening": "Listening…",
@@ -93,7 +93,9 @@
     "send": "Send",
     "typeHere": "Type here…",
     "mock": "Demo mode",
-    "micUnavailable": "Speaking isn’t available on this phone yet, please type"
+    "micUnavailable": "Speaking isn’t available on this phone yet, please type",
+    "mute": "Mute voice replies",
+    "unmute": "Turn voice replies on"
   },
   "confirm": {
     "orderTitle": "Place this order?",
@@ -108,7 +110,7 @@
     "total": "Total",
     "rate": "{{price}} / {{unit}}",
     "wasRate": "was {{price}}",
-    "cheapest": "Lowest supplier rate picked for each item"
+    "cheapest": "Cheapest nearby shop offer picked for each item"
   },
   "status": {
     "sent": "Sent",
@@ -242,14 +244,6 @@
   "chat": {
     "openInventory": "See full inventory"
   },
-  "refill": {
-    "low": "Running low ({{count}}):",
-    "line": "• {{name}}: {{now}} left → order {{order}}",
-    "finding": "Comparing supplier quotes for the cheapest price…",
-    "nothingLow": "Nothing is running low right now. Your stock looks fine ✓",
-    "failed": "Couldn't check your stock. Please try again.",
-    "ask": "Refill order: compare all supplier quotes for these items, pick the cheapest total, stage the order and tell me which supplier is cheapest: {{list}}"
-  },
   "quotes": {
     "title": "Quotes",
     "subtitle": "Sell surplus to shops in {{city}}",
@@ -303,6 +297,13 @@
     },
     "loading": "Loading offers…",
     "loadFailed": "Couldn't reach the server. Check the internet and try again.",
-    "saveFailed": "Couldn't reach the server, so nothing was saved. Try again."
+    "saveFailed": "Couldn't reach the server, so nothing was saved. Try again.",
+    "fromStock": "From your stock: {{name}} · {{qty}} in stock",
+    "notInStock": "This item isn't in your stock. Add it in Inventory first, or pick the name as it is in your stock.",
+    "useStockUnit": "Your stock counts this in {{unit}}. Tap to offer in {{unit}}.",
+    "wrongUnit": "Offer this in {{unit}}, the unit your stock uses.",
+    "notEnoughStock": "You only have {{qty}} free to offer (the rest is already offered).",
+    "notEnoughStockPlain": "You don't have that much in stock to offer.",
+    "rejected": "The server didn't accept this offer. Check the details and try again."
   }
 }

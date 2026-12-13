@@ -18,6 +18,7 @@ export type LogArea =
   | 'chat'
   | 'agent'
   | 'mic'
+  | 'voice'
   | 'stock'
   | 'orders'
   | 'note'

@@ -35,6 +35,7 @@ import { matchSku } from '../../state/noteEdit';
 import { useQuotes } from '../../state/QuotesProvider';
 import {
   costPerUnit,
+  fitToStock,
   emptyDraft,
   parseQuoteSpeech,
   quoteValue,
@@ -54,7 +55,7 @@ import {
   tabularNums,
   type,
 } from '../../theme';
-import { QuoteEditorSheet } from './QuoteEditorSheet';
+import { QuoteEditorSheet, quoteErrorMessage } from './QuoteEditorSheet';
 
 type Props = {
   onOpenMenu(): void;
@@ -149,9 +150,12 @@ export function QuotesScreen({ onOpenMenu, recognizer: injected }: Props) {
         ? t('quotes.oneAtATime')
         : null,
     );
+    // Put it in the stock item's unit ("50 kg" of a 5 kg packet → 10 packet).
+    const sku = first.item ? matchSku(first.item, skus) : null;
+    const fitted = sku ? fitToStock(first, sku) : first;
     open({
-      ...first,
-      supplier_price: first.supplier_price ?? costOf(first.item, first.unit),
+      ...fitted,
+      supplier_price: fitted.supplier_price ?? costOf(fitted.item, fitted.unit),
     });
   };
   const fromSpeechRef = useRef(fromSpeech);
@@ -305,8 +309,8 @@ export function QuotesScreen({ onOpenMenu, recognizer: injected }: Props) {
           <Pressable
             onPress={() => {
               setHint(null);
-              setStatus(quote.id, isSold ? 'active' : 'sold').catch(() =>
-                setHint(t('quotes.saveFailed')),
+              setStatus(quote.id, isSold ? 'active' : 'sold').catch(failure =>
+                setHint(quoteErrorMessage(t, failure)),
               );
             }}
             accessibilityRole="button"
@@ -597,6 +601,7 @@ export function QuotesScreen({ onOpenMenu, recognizer: injected }: Props) {
         visible={editor.open}
         draft={editor.draft}
         onClose={close}
+        stockFor={name => matchSku(name, skus)}
         onSave={async draft => {
           // The form stays open (button busy) until the server answers; on
           // failure it says so and keeps what was typed.

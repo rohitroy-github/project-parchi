@@ -370,7 +370,7 @@ test('live voice: Maal page shows backend stock and refetches after STOCK_UPDATE
   await signUp();
 
   await fireEvent.press(screen.getByTestId('open-menu'));
-  await fireEvent.press(screen.getByRole('button', { name: /Inventory/ }));
+  await fireEvent.press(screen.getByTestId('menu-inventory'));
   await flush();
   expect(screen.getByText('Fortune Mustard Oil 1L')).toBeTruthy();
   expect(screen.getByTestId('inventory-qty-mustard_oil_1l')).toHaveTextContent(
@@ -465,13 +465,13 @@ test('live: "Stock mein jodo" on a list photo calls the backend, not the agent, 
   expect(screen.getByText(/\+2 packet \(ab 8 packet\)/)).toBeTruthy();
   expect(live.getInventory).toHaveBeenCalledTimes(loadsBefore + 1);
 
-  await openPage(/Inventory/);
+  await openPage('inventory');
   expect(screen.getByTestId('inventory-qty-atta_5kg')).toHaveTextContent('8');
 });
 
-async function openPage(name: RegExp) {
+async function openPage(page: 'inventory' | 'orders') {
   await fireEvent.press(screen.getByTestId('open-menu'));
-  await fireEvent.press(screen.getByRole('button', { name }));
+  await fireEvent.press(screen.getByTestId(`menu-${page}`));
   await flush();
 }
 
@@ -490,7 +490,7 @@ test('live: Maal page saves add / change / delete to the backend', async () => {
   );
   await flush();
   await signUp();
-  await openPage(/Inventory/);
+  await openPage('inventory');
 
   // change
   await fireEvent.press(screen.getByTestId('inventory-row-mustard_oil_1l'));
@@ -547,7 +547,7 @@ test('live: a failed save is logged in the console, with the reason', async () =
   );
   await flush();
   await signUp();
-  await openPage(/Inventory/);
+  await openPage('inventory');
 
   await fireEvent.press(screen.getByTestId('inventory-add'));
   await fireEvent.changeText(screen.getByTestId('item-name'), 'Besan');
@@ -609,7 +609,7 @@ test('live: Orders page shows the backend order history, no samples', async () =
   );
   await flush();
   await signUp();
-  await openPage(/Orders/);
+  await openPage('orders');
   expect(live.listOrders).toHaveBeenCalled();
   expect(screen.getByText('Gupta Traders')).toBeTruthy();
   expect(screen.queryByText('Mishra Traders')).toBeNull(); // sample order
@@ -662,44 +662,4 @@ test('web points a local-network backend at the page host; public backends stay'
     'http://192.168.1.9:8090',
   ); // phone
   expect(resolveBackendUrl('', 'localhost')).toBe(''); // mock
-});
-
-test('live voice: a typed refill is answered once; a spoken one too (the agent is asked once each)', async () => {
-  const live = fakeLiveBackend({
-    items: [sku('mustard_oil_1l', 'Fortune Mustard Oil 1L', 3, 10)],
-  });
-  const spoken: string[] = [];
-  await render(
-    <App
-      authService={memoryAuth()}
-      backend={live.backend}
-      audio={fakeAudio()}
-      speaker={{ speak: t => void spoken.push(t), stop: () => {} }}
-    />,
-  );
-  await flush();
-  await signUp();
-
-  await fireEvent.changeText(
-    screen.getByTestId('type-input'),
-    'stock refill karo',
-  );
-  await fireEvent.press(screen.getByTestId('type-send'));
-  await flush();
-  expect(screen.getAllByText(/^Kam stock \(1\):/)).toHaveLength(1);
-  expect(live.sentText).toHaveLength(1);
-  expect(live.sentText[0]).toMatch(/17 L Fortune Mustard Oil 1L$/);
-  // The app's own reply is spoken with the phone's voice, even in live mode.
-  expect(spoken.some(s => s.startsWith('Kam stock (1):'))).toBe(true);
-
-  // Said out loud: it went to the agent as audio; the app still lists what's low.
-  await live.server({
-    type: 'transcript',
-    role: 'user',
-    text: 'stock refill karo',
-    is_final: true,
-  });
-  await flush();
-  expect(screen.getAllByText(/^Kam stock \(1\):/)).toHaveLength(2);
-  expect(live.sentText).toHaveLength(2);
 });

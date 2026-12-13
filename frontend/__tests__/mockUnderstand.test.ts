@@ -7,6 +7,7 @@ import bn from '../src/i18n/bn.json';
 import en from '../src/i18n/en.json';
 import hi from '../src/i18n/hi.json';
 import hinglish from '../src/i18n/hinglish.json';
+import { asksForInventory } from '../src/state/inventoryQuestion';
 
 describe('mock understanding of demo sentences', () => {
   test('the original demo sentence: named supplier, rice, 10 kg', () => {
@@ -96,12 +97,8 @@ describe('mock understanding of demo sentences', () => {
   });
 });
 
-test('the order chip parses in every language', () => {
-  for (const chip of [hinglish, hi, en, bn].map(j => j.chips.order)) {
-    expect(understand(chip, false)).toMatchObject({
-      kind: 'order',
-      qty: 10,
-      supplier: 'Mishra Traders',
-    });
+test('the inventory chip opens the inventory in every language', () => {
+  for (const chip of [hinglish, hi, en, bn].map(j => j.chips.inventory)) {
+    expect(asksForInventory(chip)).toBe(true);
   }
 });
