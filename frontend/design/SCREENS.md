@@ -1,4 +1,4 @@
-# Parchi screens (5 Dec)
+# Parchi screen captures (5 Dec)
 
 Phone-size captures (375 × 812 pt, saved at 2×: 750 × 1624 px) of the real app running on the in-app mock,
 in Hinglish. Style: gluestack.io free screen patterns (Sign in, Sign up, Chat conversation, Order success),
