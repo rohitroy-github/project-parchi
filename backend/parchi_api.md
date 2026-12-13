@@ -178,6 +178,7 @@ No request body.
 
 #### `POST /api/v1/shops/{shop_id}/orders/{order_id}/receive` *(200 OK)*
 Idempotently marks a confirmed purchase order as received and adds its line-item quantities to `{shop_id}`'s inventory.  
+If a buyer inventory SKU is missing, creates it using the order item's SKU ID, name, unit, quantity, purchase price, and supplier details. Fields not present in the order use inventory schema defaults (including `pack_size: 1`, zero reorder threshold, and zero daily burn). Creation/stock updates and marking the order received occur in the same transaction. Repeated calls do not add stock again; previously received orders are not retroactively reconciled.
 No request body.
 
 #### `GET /api/v1/shops/{shop_id}/sales-orders` *(200 OK)*

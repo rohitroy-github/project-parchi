@@ -1666,7 +1666,12 @@ class FirestoreClient:
             for item in order.items:
                 sku_raw = inv_map.get(item.sku_id)
                 if sku_raw is None:
-                    continue
+                    sku_raw = {
+                        "sku_id": item.sku_id,
+                        "name": item.sku_name,
+                        "aliases": [item.sku_name.lower()],
+                        "unit": item.unit,
+                    }
                 sku = SKU.model_validate(sku_raw)
                 new_qty = round(sku.current_qty + item.qty, 4)
                 days_left = (

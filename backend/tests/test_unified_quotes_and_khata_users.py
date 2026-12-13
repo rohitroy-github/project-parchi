@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.api.pubsub_routes import set_sheets_client
 from app.config import Settings
 from app.main import create_app
-from app.schemas.domain import KhataUser, SKU, SupplierQuote
+from app.schemas.domain import ConfirmedOrder, KhataUser, SKU, SupplierQuote
 from app.services.bigquery_client import BigQueryClient
 from app.services.comms_adapter import CommsAdapter
 from app.services.firestore_client import FirestoreClient, gcp_firestore
@@ -67,6 +67,57 @@ def api_env(test_settings: Settings, demo_shop_id: str) -> Iterator[tuple[TestCl
     finally:
         set_sheets_client(None)
         reset_services()
+
+
+def test_receive_creates_missing_inventory_and_is_idempotent(
+    api_env: tuple[TestClient, ToolServices], demo_shop_id: str,
+) -> None:
+    client, services = api_env
+    order = ConfirmedOrder.model_validate({
+        "order_id": "ord_salt",
+        "draft_id": "draft_salt",
+        "supplier_id": "shop_seller",
+        "supplier_name": "Salt Seller",
+        "items": [{
+            "sku_id": "salt_1kg",
+            "sku_name": "Salt 1kg",
+            "qty": 2,
+            "unit": "packet",
+            "unit_price_inr": 25,
+            "last_price_inr": 27,
+            "last_supplier_name": "",
+            "line_total_inr": 50,
+            "line_savings_inr": 4,
+        }],
+        "total_inr": 50,
+        "savings_inr": 4,
+        "dispatch_channel": "whatsapp",
+        "dispatch_status": "MOCK_DISPATCHED",
+        "external_ref": "mock_salt",
+    })
+    assert client.portal is not None
+    client.portal.call(services.firestore.save_confirmed_order, demo_shop_id, order)
+
+    url = f"/api/v1/shops/{demo_shop_id}/orders/{order.order_id}/receive"
+    response = client.post(url)
+    assert response.status_code == 200
+    assert response.json()["order"]["received"] is True
+    assert response.json()["already_received"] is False
+    assert response.json()["updated_skus"] == ["salt_1kg"]
+    salt = client.portal.call(services.firestore.get_sku, demo_shop_id, "salt_1kg")
+    assert salt is not None
+    assert salt.name == "Salt 1kg"
+    assert salt.unit == "packet"
+    assert salt.current_qty == 2
+    assert salt.last_cost_price == 25
+    assert salt.last_supplier_id == "shop_seller"
+    assert salt.last_supplier_name == "Salt Seller"
+
+    repeat = client.post(url)
+    assert repeat.status_code == 200
+    assert repeat.json()["already_received"] is True
+    assert repeat.json()["updated_skus"] == []
+    assert client.portal.call(services.firestore.get_sku, demo_shop_id, "salt_1kg") == salt
 
 
 def test_geo_helpers_encode_neighbors_and_distance() -> None:
@@ -822,6 +873,47 @@ async def test_live_firestore_sdk_transactions_and_queries(test_settings: Settin
         assert await fs.delete_resale_quote_atomic("shop_x", "rq_shared_01") is True
         assert "shops/shop_x/resale_quotes/rq_shared_01" not in fake_db.store
         assert "supplier_quotes/rq_shared_01" not in fake_db.store
+
+        purchase = ConfirmedOrder.model_validate({
+            "order_id": "ord_new_sku",
+            "draft_id": "draft_new_sku",
+            "supplier_id": "shop_x",
+            "supplier_name": "Seller Shop",
+            "items": [{
+                "sku_id": "atta_5kg",
+                "sku_name": "Atta 5kg",
+                "qty": 4,
+                "unit": "packet",
+                "unit_price_inr": 219,
+                "last_price_inr": 225,
+                "last_supplier_name": "",
+                "line_total_inr": 876,
+                "line_savings_inr": 24,
+            }],
+            "total_inr": 876,
+            "savings_inr": 24,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "mock_new_sku",
+        })
+        await fs.save_confirmed_order("shop_buyer", purchase)
+        received, already_received, updated = await fs.mark_confirmed_order_received_atomic(
+            "shop_buyer", purchase.order_id
+        )
+        assert received.received is True
+        assert already_received is False
+        assert len(updated) == 1
+        created = await fs.get_sku("shop_buyer", "atta_5kg")
+        assert created is not None
+        assert created.current_qty == 4
+        assert created.last_cost_price == 219
+        assert created.last_supplier_name == "Seller Shop"
+        _, already_received, updated = await fs.mark_confirmed_order_received_atomic(
+            "shop_buyer", purchase.order_id
+        )
+        assert already_received is True
+        assert updated == []
+        assert await fs.get_sku("shop_buyer", "atta_5kg") == created
     finally:
         if orig_decorator is not None:
             gcp_firestore.async_transactional = orig_decorator

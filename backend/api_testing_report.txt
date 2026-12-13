@@ -1,0 +1,1281 @@
+PARCHI BACKEND API LIST
+
+Base URL LIVE: https://parchi-backend-159267658275.asia-south1.run.app
+Base URL LOCAL: http://0.0.0.0:8080
+
+
+HEALTH
+GET     /health — ✅ Tested
+{
+    "status": "ok",
+    "live_model": "gemini-3.8-live",
+    "specialist_model": "gemini-4-hydrogen",
+    "local_dev": false
+}
+
+AUTHENTICATION
+POST    /api/v1/auth/signup — ✅ Tested
+{
+    "ok": true,
+    "user": {
+        "uid": "usr_61ade61cc81e",
+        "email": "rhtry.social@gamil.com",
+        "displayName": "Rohit Roy",
+        "provider": "password"
+    },
+    "profile": {
+        "uid": "usr_61ade61cc81e",
+        "role": "shopkeeper",
+        "shopkeeper_name": "Rohit Roy",
+        "shop_name": "Rohit Kirana Wala",
+        "phone": "7003275110",
+        "email": "rhtry.social@gamil.com",
+        "gst_no": "27AABCU9603R1ZM",
+        "preferred_language": "hinglish",
+        "voice_rate": 1.0,
+        "city": "Kolkata",
+        "normalized_city": "kolkata",
+        "latitude": 22.5726,
+        "longitude": 88.3639,
+        "geopoint": {
+            "latitude": 22.5726,
+            "longitude": 88.3639
+        },
+        "geohash": "tunb6v0wu",
+        "preferred_channel": "whatsapp",
+        "contact_target": "7003275110",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "auth_provider": "password",
+        "onboarded": true,
+        "created_at": "2026-12-12T19:01:11.398758+00:00"
+    },
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "role": "shopkeeper",
+    "access_token": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAidXNyXzYxYWRlNjFjYzgxZSIsICJzaG9wX2lkIjogInNob3Bfcm9oaXRfa2lyYW5hX3dhbGFfMGM2MmQ5IiwgInJvbGUiOiAic2hvcGtlZXBlciIsICJlbWFpbCI6ICJyaHRyeS5zb2NpYWxAZ2FtaWwuY29tIiwgImlhdCI6IDE3OTcxMDIwNzMsICJleHAiOiAxNzk3NzA2ODczfQ.9PPFL99d3Zr3j_RfKvu-Fp_hXfP_frxP9EFNExK1NRY",
+    "token_type": "bearer"
+}
+
+POST    /api/v1/auth/login — ✅ Tested
+{
+    "ok": true,
+    "user": {
+        "uid": "usr_61ade61cc81e",
+        "email": "rhtry.social@gamil.com",
+        "displayName": "Rohit Roy",
+        "provider": "password"
+    },
+    "profile": {
+        "uid": "usr_61ade61cc81e",
+        "role": "shopkeeper",
+        "shopkeeper_name": "Rohit Roy",
+        "shop_name": "Rohit Kirana Wala",
+        "phone": "7003275110",
+        "email": "rhtry.social@gamil.com",
+        "gst_no": "27AABCU9603R1ZM",
+        "preferred_language": "hinglish",
+        "voice_rate": 1.0,
+        "city": "Kolkata",
+        "normalized_city": "kolkata",
+        "latitude": 22.5726,
+        "longitude": 88.3639,
+        "geopoint": {
+            "latitude": 22.5726,
+            "longitude": 88.3639
+        },
+        "geohash": "tunb6v0wu",
+        "preferred_channel": "whatsapp",
+        "contact_target": "7003275110",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "auth_provider": "password",
+        "onboarded": true,
+        "created_at": "2026-12-12T19:01:11.398758+00:00"
+    },
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "role": "shopkeeper",
+    "access_token": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAidXNyXzYxYWRlNjFjYzgxZSIsICJzaG9wX2lkIjogInNob3Bfcm9oaXRfa2lyYW5hX3dhbGFfMGM2MmQ5IiwgInJvbGUiOiAic2hvcGtlZXBlciIsICJlbWFpbCI6ICJyaHRyeS5zb2NpYWxAZ2FtaWwuY29tIiwgImlhdCI6IDE3OTcxMDIyNDMsICJleHAiOiAxNzk3NzA3MDQzfQ.nyx3buNsxl2rtnAqU9j5tK4uLuDZoTre6gWQ4oFYzyU",
+    "token_type": "bearer"
+}
+
+GET     /api/v1/auth/me — ✅ Tested
+{
+    "ok": true,
+    "user": {
+        "uid": "usr_61ade61cc81e",
+        "email": "rhtry.social@gamil.com",
+        "displayName": "Rohit Roy",
+        "provider": "password"
+    },
+    "profile": {
+        "uid": "usr_61ade61cc81e",
+        "role": "shopkeeper",
+        "shopkeeper_name": "Rohit Roy",
+        "shop_name": "Rohit Kirana Wala",
+        "phone": "7003275110",
+        "email": "rhtry.social@gamil.com",
+        "gst_no": "27AABCU9603R1ZM",
+        "preferred_language": "hinglish",
+        "voice_rate": 1.0,
+        "city": "Kolkata",
+        "normalized_city": "kolkata",
+        "latitude": 22.5726,
+        "longitude": 88.3639,
+        "geopoint": {
+            "latitude": 22.5726,
+            "longitude": 88.3639
+        },
+        "geohash": "tunb6v0wu",
+        "preferred_channel": "whatsapp",
+        "contact_target": "7003275110",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "auth_provider": "password",
+        "onboarded": true,
+        "created_at": "2026-12-12T19:01:11.398758+00:00"
+    },
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "role": "shopkeeper",
+    "access_token": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAidXNyXzYxYWRlNjFjYzgxZSIsICJzaG9wX2lkIjogInNob3Bfcm9oaXRfa2lyYW5hX3dhbGFfMGM2MmQ5IiwgInJvbGUiOiAic2hvcGtlZXBlciIsICJlbWFpbCI6ICJyaHRyeS5zb2NpYWxAZ2FtaWwuY29tIiwgImlhdCI6IDE3OTcxMDIyNDMsICJleHAiOiAxNzk3NzA3MDQzfQ.nyx3buNsxl2rtnAqU9j5tK4uLuDZoTre6gWQ4oFYzyU",
+    "token_type": "bearer"
+}
+
+GET     /api/v1/auth/profile/{uid} — ✅ Tested
+{
+    "uid": "usr_61ade61cc81e",
+    "role": "shopkeeper",
+    "shopkeeper_name": "Rohit Roy",
+    "shop_name": "Rohit Kirana Wala",
+    "phone": "7003275110",
+    "email": "rhtry.social@gamil.com",
+    "gst_no": "27AABCU9603R1ZM",
+    "preferred_language": "hinglish",
+    "voice_rate": 1.0,
+    "city": "Kolkata",
+    "normalized_city": "kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "geopoint": {
+        "latitude": 22.5726,
+        "longitude": 88.3639
+    },
+    "geohash": "tunb6v0wu",
+    "preferred_channel": "whatsapp",
+    "contact_target": "7003275110",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "auth_provider": "password",
+    "onboarded": true,
+    "created_at": "2026-12-12T19:01:11.398758+00:00"
+}
+
+PUT     /api/v1/auth/profile/{uid} — ✅ Tested
+{
+    "uid": "usr_61ade61cc81e",
+    "role": "shopkeeper",
+    "shopkeeper_name": "Rohit Roy",
+    "shop_name": "Roy Kirana Wala",
+    "phone": "7003275110",
+    "email": "rhtry.social@gamil.com",
+    "gst_no": "27AABCU9603R1ZM",
+    "preferred_language": "hinglish",
+    "voice_rate": 1.0,
+    "city": "Kolkata",
+    "normalized_city": "kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "geopoint": {
+        "latitude": 22.5726,
+        "longitude": 88.3639
+    },
+    "geohash": "tunb6v0wu",
+    "preferred_channel": "whatsapp",
+    "contact_target": "7003275110",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "auth_provider": "password",
+    "onboarded": true,
+    "created_at": "2026-12-12T19:01:11.398758+00:00"
+}
+
+SHOPS
+GET     /api/v1/shops — ✅ Tested
+{
+    "shops": [
+        {
+            "shop_id": "shop_mondal_enterprises_2a8fca",
+            "owner_uid": "usr_a26bba8c9f1c",
+            "shopkeeper_name": "Aritra Mondal",
+            "shop_name": "Mondal Enterprises",
+            "phone": "9007484698",
+            "email": "aritraiema@gmail.com",
+            "gst_no": "27AABCU9803R1ZM",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": null,
+            "longitude": null,
+            "geopoint": null,
+            "geohash": null,
+            "preferred_language": "hinglish",
+            "created_at": "2026-12-12T05:03:09.299621+00:00"
+        },
+        {
+            "shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "owner_uid": "usr_61ade61cc81e",
+            "shopkeeper_name": "Rohit Roy",
+            "shop_name": "Roy Kirana Wala",
+            "phone": "7003275110",
+            "email": "rhtry.social@gamil.com",
+            "gst_no": "27AABCU9603R1ZM",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": 22.5726,
+            "longitude": 88.3639,
+            "geopoint": {
+                "latitude": 22.5726,
+                "longitude": 88.3639
+            },
+            "geohash": "tunb6v0wu",
+            "preferred_language": "hinglish",
+            "created_at": "2026-12-12T19:01:11.398758+00:00"
+        }
+    ],
+    "total_count": 2
+}
+
+POST    /api/v1/shops — 🟡 Ignored
+
+GET     /api/v1/shops/{shop_id} — ✅ Tested
+{
+    "shop": {
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "owner_uid": "usr_61ade61cc81e",
+        "shopkeeper_name": "Rohit Roy",
+        "shop_name": "Roy Kirana Wala",
+        "phone": "7003275110",
+        "email": "rhtry.social@gamil.com",
+        "gst_no": "27AABCU9603R1ZM",
+        "city": "Kolkata",
+        "normalized_city": "kolkata",
+        "latitude": 22.5726,
+        "longitude": 88.3639,
+        "geopoint": {
+            "latitude": 22.5726,
+            "longitude": 88.3639
+        },
+        "geohash": "tunb6v0wu",
+        "preferred_language": "hinglish",
+        "created_at": "2026-12-12T19:01:11.398758+00:00"
+    },
+    "seeded_skus": 0
+}
+
+INVENTORY AND ALERTS
+GET     /api/v1/shops/{shop_id}/alerts — 🟡 Needs Understanding
+{
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "festival_banner": null,
+    "alerts": [
+        {
+            "sku_id": "aashirvaad_atta_5kg",
+            "name": "Aashirvaad Whole Wheat Atta 5kg",
+            "current_qty": 4.0,
+            "unit": "packet",
+            "reorder_threshold": 2.0,
+            "avg_daily_burn": 0.5,
+            "days_left": 8.0,
+            "fill_ratio": 2.0,
+            "severity": "ok",
+            "uplift_note": null
+        },
+        {
+            "sku_id": "fortune_sunlite_oil_1l",
+            "name": "Fortune Sunlite Refined Sunflower Oil 1L",
+            "current_qty": 6.0,
+            "unit": "packet",
+            "reorder_threshold": 5.0,
+            "avg_daily_burn": 0.25,
+            "days_left": 24.0,
+            "fill_ratio": 1.2,
+            "severity": "ok",
+            "uplift_note": null
+        }
+    ]
+}
+
+GET     /api/v1/shops/{shop_id}/inventory — ✅ Tested
+{
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "items": [
+        {
+            "sku_id": "aashirvaad_atta_5kg",
+            "name": "Aashirvaad Whole Wheat Atta 5kg",
+            "aliases": [
+                "aashirvaad whole wheat atta 5kg",
+                "atta",
+                "wheat flour",
+                "aashirvaad atta"
+            ],
+            "unit": "packet",
+            "pack_size": 5.0,
+            "current_qty": 4.0,
+            "reorder_threshold": 2.0,
+            "avg_daily_burn": 0.5,
+            "days_left": 8.0,
+            "last_cost_price": 245.0,
+            "last_supplier_id": "",
+            "last_supplier_name": "Metro Cash & Carry",
+            "updated_at": "2026-12-12T19:20:41.787388Z"
+        },
+        {
+            "sku_id": "fortune_sunlite_oil_1l",
+            "name": "Fortune Sunlite Refined Sunflower Oil 1L",
+            "aliases": [
+                "fortune sunlite refined sunflower oil 1l",
+                "cooking oil",
+                "sunflower oil",
+                "fortune oil"
+            ],
+            "unit": "packet",
+            "pack_size": 1.0,
+            "current_qty": 8.0,
+            "reorder_threshold": 3.0,
+            "avg_daily_burn": 0.25,
+            "days_left": 32.0,
+            "last_cost_price": 135.0,
+            "last_supplier_id": "",
+            "last_supplier_name": "Reliance Wholesale",
+            "updated_at": "2026-12-12T19:21:31.679815Z"
+        }
+    ],
+    "total_count": 2
+}
+
+POST    /api/v1/shops/{shop_id}/inventory — ✅ Tested
+{
+    "sku_id": "aashirvaad_atta_5kg",
+    "name": "Aashirvaad Whole Wheat Atta 5kg",
+    "aliases": [
+        "aashirvaad whole wheat atta 5kg",
+        "atta",
+        "wheat flour",
+        "aashirvaad atta"
+    ],
+    "unit": "packet",
+    "pack_size": 5.0,
+    "current_qty": 4.0,
+    "reorder_threshold": 2.0,
+    "avg_daily_burn": 0.5,
+    "days_left": 8.0,
+    "last_cost_price": 245.0,
+    "last_supplier_id": "",
+    "last_supplier_name": "Metro Cash & Carry",
+    "updated_at": "2026-12-12T19:20:41.787388Z"
+}
+
+{
+    "sku_id": "fortune_sunlite_oil_1l",
+    "name": "Fortune Sunlite Refined Sunflower Oil 1L",
+    "aliases": [
+        "fortune sunlite refined sunflower oil 1l",
+        "cooking oil",
+        "sunflower oil",
+        "fortune oil"
+    ],
+    "unit": "packet",
+    "pack_size": 1.0,
+    "current_qty": 8.0,
+    "reorder_threshold": 3.0,
+    "avg_daily_burn": 0.25,
+    "days_left": 32.0,
+    "last_cost_price": 135.0,
+    "last_supplier_id": "",
+    "last_supplier_name": "Reliance Wholesale",
+    "updated_at": "2026-12-12T19:21:31.679815Z"
+}
+
+{
+    "sku_id": "tata_sampann_toor_dal_1kg",
+    "name": "Tata Sampann Unpolished Toor Dal 1kg",
+    "aliases": [
+        "tata sampann unpolished toor dal 1kg",
+        "toor dal",
+        "arhar dal",
+        "yellow lentils"
+    ],
+    "unit": "packet",
+    "pack_size": 1.0,
+    "current_qty": 10.0,
+    "reorder_threshold": 4.0,
+    "avg_daily_burn": 0.3,
+    "days_left": 33.33,
+    "last_cost_price": 175.0,
+    "last_supplier_id": "",
+    "last_supplier_name": "Udaan Wholesale",
+    "updated_at": "2026-12-12T19:23:42.261460Z"
+}
+
+PUT     /api/v1/shops/{shop_id}/inventory/{sku_id} — ✅ Tested
+{
+    "sku_id": "fortune_sunlite_oil_1l",
+    "name": "Fortune Sunlite Refined Sunflower Oil 1L",
+    "aliases": [
+        "fortune sunlite refined sunflower oil 1l",
+        "cooking oil",
+        "sunflower oil",
+        "fortune oil"
+    ],
+    "unit": "packet",
+    "pack_size": 1.0,
+    "current_qty": 6.0,
+    "reorder_threshold": 5.0,
+    "avg_daily_burn": 0.25,
+    "days_left": 24.0,
+    "last_cost_price": 135.0,
+    "last_supplier_id": "",
+    "last_supplier_name": "Reliance Wholesale",
+    "updated_at": "2026-12-12T19:22:44.582250Z"
+}
+
+DELETE  /api/v1/shops/{shop_id}/inventory/{sku_id} — ✅ Tested
+{
+    "deleted": true,
+    "sku_id": "tata_sampann_toor_dal_1kg"
+}
+
+ORDERS, BILLS, AND NOTES
+GET     /api/v1/shops/{shop_id}/orders — ✅ Tested
+{
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "orders": [
+        {
+            "order_id": "ord_draft_f48ae29cc3cc_shop_sharma_general_store_6b4e2a",
+            "draft_id": "draft_f48ae29cc3cc",
+            "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "items": [
+                {
+                    "sku_id": "tea_250g",
+                    "sku_name": "Tea",
+                    "qty": 5.0,
+                    "unit": "packet",
+                    "unit_price_inr": 115.0,
+                    "last_price_inr": 120.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 575.0,
+                    "line_savings_inr": 25.0,
+                    "quote_id": "rq_e9b7de61fac9",
+                    "seller_sku_id": "tea_250g"
+                }
+            ],
+            "total_inr": 575.0,
+            "savings_inr": 25.0,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "wamid.mock_f5bd7da8ee6641",
+            "received": true,
+            "received_at": "2026-12-13T08:47:44.652666Z",
+            "created_at": "2026-12-13T08:47:17.406147Z"
+        },
+        {
+            "order_id": "ord_draft_cd9e03d53b0f_shop_sharma_general_store_6b4e2a",
+            "draft_id": "draft_cd9e03d53b0f",
+            "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "items": [
+                {
+                    "sku_id": "salt_1kg",
+                    "sku_name": "Salt",
+                    "qty": 1.0,
+                    "unit": "packet",
+                    "unit_price_inr": 25.0,
+                    "last_price_inr": 27.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 25.0,
+                    "line_savings_inr": 2.0,
+                    "quote_id": "rq_fc8f9498e0bb",
+                    "seller_sku_id": "salt_1kg"
+                }
+            ],
+            "total_inr": 25.0,
+            "savings_inr": 2.0,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "wamid.mock_e9a0e3d56e3b4f",
+            "received": true,
+            "received_at": "2026-12-13T08:36:33.251687Z",
+            "created_at": "2026-12-13T08:33:37.789488Z"
+        }
+    ],
+    "total_count": 2
+}
+
+GET     /api/v1/shops/{shop_id}/sales-orders — ✅ Tested
+{
+    "shop_id": "shop_sharma_general_store_6b4e2a",
+    "orders": [
+        {
+            "order_id": "ord_draft_f48ae29cc3cc_shop_sharma_general_store_6b4e2a",
+            "draft_id": "draft_f48ae29cc3cc",
+            "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "items": [
+                {
+                    "sku_id": "tea_250g",
+                    "sku_name": "Tea",
+                    "qty": 5.0,
+                    "unit": "packet",
+                    "unit_price_inr": 115.0,
+                    "last_price_inr": 120.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 575.0,
+                    "line_savings_inr": 25.0,
+                    "quote_id": "rq_e9b7de61fac9",
+                    "seller_sku_id": "tea_250g"
+                }
+            ],
+            "total_inr": 575.0,
+            "savings_inr": 25.0,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "wamid.mock_f5bd7da8ee6641",
+            "received": false,
+            "received_at": null,
+            "created_at": "2026-12-13T08:47:17.406147Z"
+        },
+        {
+            "order_id": "ord_draft_cd9e03d53b0f_shop_sharma_general_store_6b4e2a",
+            "draft_id": "draft_cd9e03d53b0f",
+            "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "items": [
+                {
+                    "sku_id": "salt_1kg",
+                    "sku_name": "Salt",
+                    "qty": 1.0,
+                    "unit": "packet",
+                    "unit_price_inr": 25.0,
+                    "last_price_inr": 27.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 25.0,
+                    "line_savings_inr": 2.0,
+                    "quote_id": "rq_fc8f9498e0bb",
+                    "seller_sku_id": "salt_1kg"
+                }
+            ],
+            "total_inr": 25.0,
+            "savings_inr": 2.0,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "wamid.mock_e9a0e3d56e3b4f",
+            "received": false,
+            "received_at": null,
+            "created_at": "2026-12-13T08:33:37.789488Z"
+        }
+    ],
+    "total_count": 2
+}
+
+POST    /api/v1/shops/{shop_id}/orders/stage — ✅ Tested
+{
+    "draft_id": "draft_cd9e03d53b0f",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "status": "AWAITING_CONFIRMATION",
+    "orders": [
+        {
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "channel": "whatsapp",
+            "contact_target": "9830012345",
+            "items": [
+                {
+                    "sku_id": "salt_1kg",
+                    "sku_name": "Salt",
+                    "qty": 1.0,
+                    "unit": "packet",
+                    "unit_price_inr": 25.0,
+                    "last_price_inr": 27.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 25.0,
+                    "line_savings_inr": 2.0,
+                    "quote_id": "rq_fc8f9498e0bb",
+                    "seller_sku_id": "salt_1kg"
+                }
+            ],
+            "subtotal_inr": 25.0,
+            "delivery_eta_text": "1 day(s)"
+        }
+    ],
+    "total_inr": 25.0,
+    "total_savings_inr": 2.0,
+    "expires_at": "2026-12-13T08:34:10.068714Z",
+    "unmatched_items": [
+        "salt"
+    ],
+    "error": null
+}
+
+POST    /api/v1/shops/{shop_id}/orders/{draft_id}/confirm — ✅ Tested
+{
+    "draft_id": "draft_cd9e03d53b0f",
+    "status": "CONFIRMED",
+    "already_confirmed": false,
+    "orders": [
+        {
+            "order_id": "ord_draft_cd9e03d53b0f_shop_sharma_general_store_6b4e2a",
+            "draft_id": "draft_cd9e03d53b0f",
+            "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "items": [
+                {
+                    "sku_id": "salt_1kg",
+                    "sku_name": "Salt",
+                    "qty": 1.0,
+                    "unit": "packet",
+                    "unit_price_inr": 25.0,
+                    "last_price_inr": 27.0,
+                    "last_supplier_name": "",
+                    "line_total_inr": 25.0,
+                    "line_savings_inr": 2.0,
+                    "quote_id": "rq_fc8f9498e0bb",
+                    "seller_sku_id": "salt_1kg"
+                }
+            ],
+            "total_inr": 25.0,
+            "savings_inr": 2.0,
+            "dispatch_channel": "whatsapp",
+            "dispatch_status": "MOCK_DISPATCHED",
+            "external_ref": "wamid.mock_e9a0e3d56e3b4f",
+            "received": false,
+            "received_at": null,
+            "created_at": "2026-12-13T08:33:37.789488Z"
+        }
+    ],
+    "total_inr": 25.0,
+    "total_savings_inr": 2.0
+}
+
+POST    /api/v1/shops/{shop_id}/orders/{draft_id}/cancel — 🟡 Ignored
+POST    /api/v1/shops/{shop_id}/orders/{order_id}/receive — ✅ Tested
+{
+    "order": {
+        "order_id": "ord_draft_f48ae29cc3cc_shop_sharma_general_store_6b4e2a",
+        "draft_id": "draft_f48ae29cc3cc",
+        "buyer_shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "seller_shop_id": "shop_sharma_general_store_6b4e2a",
+        "supplier_id": "shop_sharma_general_store_6b4e2a",
+        "supplier_name": "Sharma General Store",
+        "items": [
+            {
+                "sku_id": "tea_250g",
+                "sku_name": "Tea",
+                "qty": 5.0,
+                "unit": "packet",
+                "unit_price_inr": 115.0,
+                "last_price_inr": 120.0,
+                "last_supplier_name": "",
+                "line_total_inr": 575.0,
+                "line_savings_inr": 25.0,
+                "quote_id": "rq_e9b7de61fac9",
+                "seller_sku_id": "tea_250g"
+            }
+        ],
+        "total_inr": 575.0,
+        "savings_inr": 25.0,
+        "dispatch_channel": "whatsapp",
+        "dispatch_status": "MOCK_DISPATCHED",
+        "external_ref": "wamid.mock_f5bd7da8ee6641",
+        "received": true,
+        "received_at": "2026-12-13T08:47:44.652666Z",
+        "created_at": "2026-12-13T08:47:17.406147Z"
+    },
+    "already_received": false,
+    "updated_skus": [
+        "tea_250g"
+    ]
+}
+
+POST    /api/v1/shops/{shop_id}/bills/scan — ✅ Tested
+{
+    "invoice": {
+        "invoice_id": "inv_05c5bd53920a",
+        "supplier_id": "ramesh_trader",
+        "supplier_name": "Ramesh Trader",
+        "invoice_date": "2026-12-13",
+        "gcs_image_uri": null,
+        "items": [
+            {
+                "sku_id": "aashirvaad_atta_5kg",
+                "sku_name": "Aashirvaad Whole Wheat Atta 5kg",
+                "qty": 5.0,
+                "unit": "kg",
+                "unit_price_inr": 0.0
+            }
+        ],
+        "total_inr": 0.0,
+        "created_at": "2026-12-12T21:29:15.530132Z"
+    },
+    "updated_skus": [
+        "aashirvaad_atta_5kg"
+    ],
+    "unmatched_items": [
+        "Maida",
+        "Sugar"
+    ]
+}
+
+POST    /api/v1/shops/{shop_id}/notes/read — ✅ Tested
+{
+    "note_id": "note_b2b6b6",
+    "items": [
+        {
+            "item": "atta",
+            "qty": 25.0,
+            "unit": "packet",
+            "sku_id": "aashirvaad_atta_5kg",
+            "sku_name": "Aashirvaad Whole Wheat Atta 5kg",
+            "current_qty": 9.0,
+            "sku_unit": "packet",
+            "sku_qty": 25.0
+        },
+        {
+            "item": "oil",
+            "qty": 45.0,
+            "unit": "packet",
+            "sku_id": "fortune_sunlite_oil_1l",
+            "sku_name": "Fortune Sunlite Refined Sunflower Oil 1L",
+            "current_qty": 6.0,
+            "sku_unit": "packet",
+            "sku_qty": 45.0
+        }
+    ],
+    "unmatched_items": []
+}
+
+POST    /api/v1/shops/{shop_id}/notes/{note_id}/stock — ✅ Tested
+{
+    "note_id": "note_b2b6b6",
+    "already_added": false,
+    "items": [
+        {
+            "sku_id": "aashirvaad_atta_5kg",
+            "name": "Aashirvaad Whole Wheat Atta 5kg",
+            "qty_delta": 25.0,
+            "current_qty": 34.0,
+            "unit": "packet",
+            "days_left": 68.0
+        },
+        {
+            "sku_id": "fortune_sunlite_oil_1l",
+            "name": "Fortune Sunlite Refined Sunflower Oil 1L",
+            "qty_delta": 45.0,
+            "current_qty": 51.0,
+            "unit": "packet",
+            "days_left": 204.0
+        }
+    ],
+    "skipped": []
+}
+
+KHATA
+GET     /api/v1/shops/{shop_id}/khata — ✅ Tested
+{
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "users": [
+        {
+            "user_id": "usr_819697eb7038",
+            "user_name": "Sharma General Store",
+            "aliases": [
+                "sharma general store",
+                "sharma",
+                "vikram sharma"
+            ],
+            "phone": "+919830012345",
+            "party_type": "shopkeeper",
+            "shop_id": "shop_sharma_general_store_6b4e2a",
+            "balance_due_inr": 1000.0,
+            "updated_at": "2026-12-12T19:40:18.599262Z"
+        }
+    ],
+    "total_count": 1,
+    "total_payable_inr": 1000.0
+}
+
+POST    /api/v1/shops/{shop_id}/khata — ✅ Tested
+{
+    "user_id": "usr_819697eb7038",
+    "user_name": "Sharma General Store",
+    "aliases": [
+        "sharma general store",
+        "sharma",
+        "vikram sharma"
+    ],
+    "phone": "+919830012345",
+    "party_type": "shopkeeper",
+    "shop_id": "shop_sharma_general_store_6b4e2a",
+    "balance_due_inr": 1000.0,
+    "updated_at": "2026-12-12T19:40:18.599262Z"
+}
+
+GET     /api/v1/shops/{shop_id}/khata/{user_id} — ✅ Tested
+{
+    "user_id": "usr_819697eb7038",
+    "user_name": "Sharma General Store",
+    "aliases": [
+        "sharma general store",
+        "sharma",
+        "vikram sharma"
+    ],
+    "phone": "+919830012345",
+    "party_type": "shopkeeper",
+    "shop_id": "shop_sharma_general_store_6b4e2a",
+    "balance_due_inr": 1000.0,
+    "updated_at": "2026-12-12T19:40:18.599262Z"
+}
+
+DELETE  /api/v1/shops/{shop_id}/khata/{user_id} — ✅ Tested
+{
+    "deleted": true,
+    "user_id": "usr_819697eb7038"
+}
+
+GET     /api/v1/shops/{shop_id}/khata/{user_id}/entries — 🟡 Ignored For Now
+POST    /api/v1/shops/{shop_id}/khata/{user_id}/entries — 🟡 Ignored For Now
+
+RESALE AND SUPPLIER QUOTES
+GET     /api/v1/shops/{shop_id}/resale-quotes — ✅ Tested
+{
+    "quotes": [
+        {
+            "quote_id": "rq_a4778ec0f3a9",
+            "shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "owner_id": "usr_61ade61cc81e",
+            "supplier_id": "shop_rohit_kirana_wala_0c62d9",
+            "supplier_name": "Roy Kirana Wala",
+            "source_type": "shop_resale",
+            "article_id": "aashirvaad_atta_5kg",
+            "sku_id": "aashirvaad_atta_5kg",
+            "item": "Aashirvaad Atta 5 kg",
+            "qty": 1.0,
+            "unit": "packet",
+            "price": 240.0,
+            "unit_price_inr": 240.0,
+            "supplier_price": 245.0,
+            "note": "Surplus stock",
+            "status": "active",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": 22.5726,
+            "longitude": 88.3639,
+            "geopoint": {
+                "latitude": 22.5726,
+                "longitude": 88.3639
+            },
+            "geohash": "tunb6v0wu",
+            "preferred_channel": "whatsapp",
+            "contact_target": "7003275110",
+            "delivery_eta_days": 1,
+            "credit_days": 0,
+            "valid_date": "2026-12-12",
+            "seller": {
+                "user_id": "usr_61ade61cc81e",
+                "shop_id": "shop_rohit_kirana_wala_0c62d9",
+                "shop_name": "Roy Kirana Wala",
+                "shopkeeper_name": "Rohit Roy",
+                "phone": "7003275110",
+                "city": "Kolkata"
+            },
+            "distance_km": null,
+            "created_at": "2026-12-12T20:04:47.470153Z",
+            "updated_at": "2026-12-12T20:04:47.470153Z",
+            "id": "rq_a4778ec0f3a9"
+        }
+    ],
+    "total_count": 1
+}
+
+POST    /api/v1/shops/{shop_id}/resale-quotes — ✅ Tested
+{
+    "quote_id": "rq_a4778ec0f3a9",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "owner_id": "usr_61ade61cc81e",
+    "supplier_id": "shop_rohit_kirana_wala_0c62d9",
+    "supplier_name": "Roy Kirana Wala",
+    "source_type": "shop_resale",
+    "article_id": "aashirvaad_atta_5kg",
+    "sku_id": "aashirvaad_atta_5kg",
+    "item": "Aashirvaad Atta 5 kg",
+    "qty": 1.0,
+    "unit": "packet",
+    "price": 240.0,
+    "unit_price_inr": 240.0,
+    "supplier_price": 245.0,
+    "note": "Surplus stock",
+    "status": "active",
+    "city": "Kolkata",
+    "normalized_city": "kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "geopoint": {
+        "latitude": 22.5726,
+        "longitude": 88.3639
+    },
+    "geohash": "tunb6v0wu",
+    "preferred_channel": "whatsapp",
+    "contact_target": "7003275110",
+    "delivery_eta_days": 1,
+    "credit_days": 0,
+    "valid_date": "2026-12-12",
+    "seller": {
+        "user_id": "usr_61ade61cc81e",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "shop_name": "Roy Kirana Wala",
+        "shopkeeper_name": "Rohit Roy",
+        "phone": "7003275110",
+        "city": "Kolkata"
+    },
+    "distance_km": null,
+    "created_at": "2026-12-12T20:04:47.470153Z",
+    "updated_at": "2026-12-12T20:04:47.470153Z",
+    "id": "rq_a4778ec0f3a9"
+}
+
+PUT     /api/v1/shops/{shop_id}/resale-quotes/{quote_id} — ✅ Tested
+{
+    "quote_id": "rq_a4778ec0f3a9",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "owner_id": "usr_61ade61cc81e",
+    "supplier_id": "shop_rohit_kirana_wala_0c62d9",
+    "supplier_name": "Roy Kirana Wala",
+    "source_type": "shop_resale",
+    "article_id": "aashirvaad_atta_5kg",
+    "sku_id": "aashirvaad_atta_5kg",
+    "item": "Aashirvaad Atta 5 kg",
+    "qty": 1.0,
+    "unit": "packet",
+    "price": 241.0,
+    "unit_price_inr": 241.0,
+    "supplier_price": 245.0,
+    "note": "Sold offline",
+    "status": "active",
+    "city": "Kolkata",
+    "normalized_city": "kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "geopoint": {
+        "latitude": 22.5726,
+        "longitude": 88.3639
+    },
+    "geohash": "tunb6v0wu",
+    "preferred_channel": "whatsapp",
+    "contact_target": "7003275110",
+    "delivery_eta_days": 1,
+    "credit_days": 0,
+    "valid_date": "2026-12-12",
+    "seller": {
+        "user_id": "usr_61ade61cc81e",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "shop_name": "Roy Kirana Wala",
+        "shopkeeper_name": "Rohit Roy",
+        "phone": "7003275110",
+        "city": "Kolkata"
+    },
+    "distance_km": null,
+    "created_at": "2026-12-12T19:59:11.584662Z",
+    "updated_at": "2026-12-12T20:01:50.332267Z",
+    "id": "rq_4659e8d69961"
+}
+
+DELETE  /api/v1/shops/{shop_id}/resale-quotes/{quote_id} — ✅ Tested
+{
+    "deleted": true,
+    "quote_id": "rq_a8ddc52b4882"
+}
+
+GET     /api/v1/shops/{shop_id}/resale-quotes/nearby — ✅ Tested
+{
+    "quotes": [
+        {
+            "quote_id": "rq_8a2d0c98fbda",
+            "shop_id": "shop_sharma_general_store_6b4e2a",
+            "owner_id": "usr_819697eb7038",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "source_type": "shop_resale",
+            "article_id": "aashirvaad_atta_5kg",
+            "sku_id": "aashirvaad_atta_5kg",
+            "item": "Aashirvaad Atta 5 kg",
+            "qty": 1.0,
+            "unit": "packet",
+            "price": 240.0,
+            "unit_price_inr": 240.0,
+            "supplier_price": 245.0,
+            "note": "Surplus stock",
+            "status": "active",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": 22.5726,
+            "longitude": 88.3639,
+            "geopoint": {
+                "latitude": 22.5726,
+                "longitude": 88.3639
+            },
+            "geohash": "tunb6v0wu",
+            "preferred_channel": "whatsapp",
+            "contact_target": "9830012345",
+            "delivery_eta_days": 1,
+            "credit_days": 0,
+            "valid_date": "2026-12-12",
+            "seller": {
+                "user_id": "usr_819697eb7038",
+                "shop_id": "shop_sharma_general_store_6b4e2a",
+                "shop_name": "Sharma General Store",
+                "shopkeeper_name": "Vikram Sharma",
+                "phone": "9830012345",
+                "city": "Kolkata"
+            },
+            "distance_km": null,
+            "created_at": "2026-12-12T20:30:53.676996Z",
+            "updated_at": "2026-12-12T20:30:53.676996Z",
+            "id": "rq_8a2d0c98fbda"
+        }
+    ],
+    "total_count": 1
+}
+
+GET     /api/v1/supplier-quotes — ✅ Tested
+{
+    "quotes": [
+        {
+            "quote_id": "rq_8a2d0c98fbda",
+            "shop_id": "shop_sharma_general_store_6b4e2a",
+            "owner_id": "usr_819697eb7038",
+            "supplier_id": "shop_sharma_general_store_6b4e2a",
+            "supplier_name": "Sharma General Store",
+            "source_type": "shop_resale",
+            "article_id": "aashirvaad_atta_5kg",
+            "sku_id": "aashirvaad_atta_5kg",
+            "item": "Aashirvaad Atta 5 kg",
+            "qty": 1.0,
+            "unit": "packet",
+            "price": 240.0,
+            "unit_price_inr": 240.0,
+            "supplier_price": 245.0,
+            "note": "Surplus stock",
+            "status": "active",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": 22.5726,
+            "longitude": 88.3639,
+            "geopoint": {
+                "latitude": 22.5726,
+                "longitude": 88.3639
+            },
+            "geohash": "tunb6v0wu",
+            "preferred_channel": "whatsapp",
+            "contact_target": "9830012345",
+            "delivery_eta_days": 1,
+            "credit_days": 0,
+            "valid_date": "2026-12-12",
+            "seller": {
+                "user_id": "usr_819697eb7038",
+                "shop_id": "shop_sharma_general_store_6b4e2a",
+                "shop_name": "Sharma General Store",
+                "shopkeeper_name": "Vikram Sharma",
+                "phone": "9830012345",
+                "city": "Kolkata"
+            },
+            "distance_km": null,
+            "created_at": "2026-12-12T20:30:53.676996Z",
+            "updated_at": "2026-12-12T20:30:53.676996Z",
+            "id": "rq_8a2d0c98fbda"
+        },
+        {
+            "quote_id": "rq_a4778ec0f3a9",
+            "shop_id": "shop_rohit_kirana_wala_0c62d9",
+            "owner_id": "usr_61ade61cc81e",
+            "supplier_id": "shop_rohit_kirana_wala_0c62d9",
+            "supplier_name": "Roy Kirana Wala",
+            "source_type": "shop_resale",
+            "article_id": "aashirvaad_atta_5kg",
+            "sku_id": "aashirvaad_atta_5kg",
+            "item": "Aashirvaad Atta 5 kg",
+            "qty": 1.0,
+            "unit": "packet",
+            "price": 240.0,
+            "unit_price_inr": 240.0,
+            "supplier_price": 245.0,
+            "note": "Surplus stock",
+            "status": "active",
+            "city": "Kolkata",
+            "normalized_city": "kolkata",
+            "latitude": 22.5726,
+            "longitude": 88.3639,
+            "geopoint": {
+                "latitude": 22.5726,
+                "longitude": 88.3639
+            },
+            "geohash": "tunb6v0wu",
+            "preferred_channel": "whatsapp",
+            "contact_target": "7003275110",
+            "delivery_eta_days": 1,
+            "credit_days": 0,
+            "valid_date": "2026-12-12",
+            "seller": {
+                "user_id": "usr_61ade61cc81e",
+                "shop_id": "shop_rohit_kirana_wala_0c62d9",
+                "shop_name": "Roy Kirana Wala",
+                "shopkeeper_name": "Rohit Roy",
+                "phone": "7003275110",
+                "city": "Kolkata"
+            },
+            "distance_km": null,
+            "created_at": "2026-12-12T20:04:47.470153Z",
+            "updated_at": "2026-12-12T20:04:47.470153Z",
+            "id": "rq_a4778ec0f3a9"
+        }
+    ],
+    "total_count": 2
+}
+
+GET     /api/v1/supplier-quotes/nearest — 🟡 Ignored For Now
+GET     /api/v1/supplier-quotes/{quote_id} — ✅ Tested
+{
+    "quote_id": "rq_a4778ec0f3a9",
+    "shop_id": "shop_rohit_kirana_wala_0c62d9",
+    "owner_id": "usr_61ade61cc81e",
+    "supplier_id": "shop_rohit_kirana_wala_0c62d9",
+    "supplier_name": "Roy Kirana Wala",
+    "source_type": "shop_resale",
+    "article_id": "aashirvaad_atta_5kg",
+    "sku_id": "aashirvaad_atta_5kg",
+    "item": "Aashirvaad Atta 5 kg",
+    "qty": 1.0,
+    "unit": "packet",
+    "price": 240.0,
+    "unit_price_inr": 240.0,
+    "supplier_price": 245.0,
+    "note": "Surplus stock",
+    "status": "active",
+    "city": "Kolkata",
+    "normalized_city": "kolkata",
+    "latitude": 22.5726,
+    "longitude": 88.3639,
+    "geopoint": {
+        "latitude": 22.5726,
+        "longitude": 88.3639
+    },
+    "geohash": "tunb6v0wu",
+    "preferred_channel": "whatsapp",
+    "contact_target": "7003275110",
+    "delivery_eta_days": 1,
+    "credit_days": 0,
+    "valid_date": "2026-12-12",
+    "seller": {
+        "user_id": "usr_61ade61cc81e",
+        "shop_id": "shop_rohit_kirana_wala_0c62d9",
+        "shop_name": "Roy Kirana Wala",
+        "shopkeeper_name": "Rohit Roy",
+        "phone": "7003275110",
+        "city": "Kolkata"
+    },
+    "distance_km": null,
+    "created_at": "2026-12-12T20:04:47.470153Z",
+    "updated_at": "2026-12-12T20:04:47.470153Z",
+    "id": "rq_a4778ec0f3a9"
+}
+
+
+INTERNAL
+POST    /internal/pubsub/events — ⚪ Not Recorded
+
+WEBSOCKET
+WS      wss://parchi-backend-159267658275.asia-south1.run.app/ws/voice/{shop_id}?session_id={session_id}
+
+{
+    "ok": true,
+    "user": {
+        "uid": "usr_819697eb7038",
+        "email": "vikramsharma@gmail.com",
+        "displayName": "Vikram Sharma",
+        "provider": "password"
+    },
+    "profile": {
+        "uid": "usr_819697eb7038",
+        "role": "shopkeeper",
+        "shopkeeper_name": "Vikram Sharma",
+        "shop_name": "Sharma General Store",
+        "phone": "9830012345",
+        "email": "vikramsharma@gmail.com",
+        "gst_no": "19AABCS1429B1Z5",
+        "preferred_language": "hinglish",
+        "voice_rate": 1.0,
+        "city": "Kolkata",
+        "normalized_city": "kolkata",
+        "latitude": 22.5726,
+        "longitude": 88.3639,
+        "geopoint": {
+            "latitude": 22.5726,
+            "longitude": 88.3639
+        },
+        "geohash": "tunb6v0wu",
+        "preferred_channel": "whatsapp",
+        "contact_target": "9830012345",
+        "shop_id": "shop_sharma_general_store_6b4e2a",
+        "auth_provider": "password",
+        "onboarded": true,
+        "created_at": "2026-12-12T19:34:43.183665+00:00"
+    },
+    "shop_id": "shop_sharma_general_store_6b4e2a",
+    "role": "shopkeeper",
+    "access_token": "eyJhbGciOiAiSFMyNTYiLCAidHlwIjogIkpXVCJ9.eyJzdWIiOiAidXNyXzgxOTY5N2ViNzAzOCIsICJzaG9wX2lkIjogInNob3Bfc2hhcm1hX2dlbmVyYWxfc3RvcmVfNmI0ZTJhIiwgInJvbGUiOiAic2hvcGtlZXBlciIsICJlbWFpbCI6ICJ2aWtyYW1zaGFybWFAZ21haWwuY29tIiwgImlhdCI6IDE3OTcxMDQwODMsICJleHAiOiAxNzk3NzA4ODgzfQ.xdB4LQZ_UYbqEKpuDh5tg9sBAtRtLsKAVo81CXMLI1A",
+    "token_type": "bearer"
+}
+
+Final report :
+
+GET /health — ✅ Tested
+POST /api/v1/auth/signup — ✅ Tested
+POST /api/v1/auth/login — ✅ Tested
+GET /api/v1/auth/me — ✅ Tested
+GET /api/v1/auth/profile/{uid} — ✅ Tested
+PUT /api/v1/auth/profile/{uid} — ✅ Tested
+GET /api/v1/shops — ✅ Tested
+POST /api/v1/shops — 🟡 Ignored
+GET /api/v1/shops/{shop_id} — ✅ Tested
+GET /api/v1/shops/{shop_id}/alerts — 🟡 Ignore for now
+GET /api/v1/shops/{shop_id}/inventory — ✅ Tested
+POST /api/v1/shops/{shop_id}/inventory — ✅ Tested
+PUT /api/v1/shops/{shop_id}/inventory/{sku_id} — ✅ Tested
+DELETE /api/v1/shops/{shop_id}/inventory/{sku_id} — ✅ Tested
+GET /api/v1/shops/{shop_id}/orders — ✅ Tested
+GET /api/v1/shops/{shop_id}/sales-orders — ✅ Tested - when there is a quote and I'm selling as a shop
+POST /api/v1/shops/{shop_id}/orders/stage — ✅ Tested
+POST /api/v1/shops/{shop_id}/orders/{draft_id}/confirm — ✅ Tested
+POST /api/v1/shops/{shop_id}/orders/{draft_id}/cancel — 🟡 Ignored
+POST /api/v1/shops/{shop_id}/orders/{order_id}/receive — ✅ Tested
+POST /api/v1/shops/{shop_id}/bills/scan — ✅ Tested
+POST /api/v1/shops/{shop_id}/notes/read — ✅ Tested
+POST /api/v1/shops/{shop_id}/notes/{note_id}/stock — ✅ Tested
+GET /api/v1/shops/{shop_id}/khata — ✅ Tested
+POST /api/v1/shops/{shop_id}/khata — ✅ Tested
+GET /api/v1/shops/{shop_id}/khata/{user_id} — ✅ Tested
+DELETE /api/v1/shops/{shop_id}/khata/{user_id} — ✅ Tested
+GET /api/v1/shops/{shop_id}/khata/{user_id}/entries — 🟡 Ignored For Now
+POST /api/v1/shops/{shop_id}/khata/{user_id}/entries — 🟡 Ignored For Now
+GET /api/v1/shops/{shop_id}/resale-quotes — ✅ Tested
+POST /api/v1/shops/{shop_id}/resale-quotes — ✅ Tested
+PUT /api/v1/shops/{shop_id}/resale-quotes/{quote_id} — ✅ Tested
+DELETE /api/v1/shops/{shop_id}/resale-quotes/{quote_id} — ✅ Tested
+GET /api/v1/shops/{shop_id}/resale-quotes/nearby — ✅ Tested
+GET /api/v1/supplier-quotes — ✅ Tested
+GET /api/v1/supplier-quotes/nearest — 🟡 Ignored For Now
+GET /api/v1/supplier-quotes/{quote_id} — ✅ Tested
+POST /internal/pubsub/events — ⚪ Ignore for now
+WS wss://parchi-backend-159267658275.asia-south1.run.app/ws/voice/{shop_id}?session_id={session_id} — 🟡 Needs to be tested from frontend
